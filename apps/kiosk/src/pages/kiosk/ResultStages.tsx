@@ -3,6 +3,7 @@ import { resolveBackground, selectableBackgrounds } from '../../features/backgro
 import { renderFinalImage } from '../../features/compositing/Compositor';
 import { deliveryLink, deliveryQrSvg } from '../../features/delivery/qr';
 import { PipelineError, runPipeline, type PipelineStep } from '../../features/processing/pipeline';
+import { removeBackground } from '../../features/segmentation/onDevice';
 import { ApiError, api } from '../../services/api';
 import { KioskButton, Screen, Spinner, Title, type KioskContext } from './ui';
 
@@ -98,6 +99,7 @@ export function ProcessingStage({ ctx, capture, onFinal }: ProcessingProps) {
           return { source: bitmap, width: bitmap.width, height: bitmap.height };
         },
         render: (request) => renderFinalImage(request, { assetUrl }),
+        segmentLocally: removeBackground,
       },
     )
       .then((result) => {

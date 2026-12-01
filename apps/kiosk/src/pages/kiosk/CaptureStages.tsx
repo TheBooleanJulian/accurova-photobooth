@@ -12,6 +12,7 @@ import {
   type CameraCaptureProvider,
 } from '../../features/camera';
 import { LOCALE_NAMES } from '../../features/i18n/strings';
+import { loadSegmenter } from '../../features/segmentation/onDevice';
 import { KioskButton, PositioningGuide, Screen, Title, type KioskContext } from './ui';
 
 /** Formats the API accepts as an original capture. Anything else falls back to a stream frame. */
@@ -19,6 +20,10 @@ const UPLOADABLE = new Set(['image/jpeg', 'image/png']);
 
 export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (locale: string) => void }) {
   const { template, t, session, send, assetUrl } = ctx;
+  // Fetch the background-removal model while the visitor is still on the welcome screen.
+  useEffect(() => {
+    void loadSegmenter().catch(() => undefined);
+  }, []);
   return (
     <Screen className="justify-between">
       <div className="flex w-full justify-end gap-3" aria-label={t('welcome.language')}>

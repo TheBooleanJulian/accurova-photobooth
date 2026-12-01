@@ -4,6 +4,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "accurova-photobooth",
   "compatibility_date": "2026-11-01",
+  // Small delivery API (worker/index.js): /api/* runs the Worker, everything else is static assets.
+  "main": "worker/index.js",
+  "r2_buckets": [{ "binding": "RESULTS", "bucket_name": "accurova-photobooth" }],
   // Production address. Cloudflare creates the DNS record and certificate on
   // deploy; accurova.com must be a zone in the same Cloudflare account.
   "routes": [{ "pattern": "photobooth.accurova.com", "custom_domain": true }],
@@ -16,6 +19,8 @@
   "assets": {
     "directory": "./apps/kiosk/dist",
     // Client-side routes (/kiosk/..., /admin/...) fall back to index.html.
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
   }
 }
