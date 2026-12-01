@@ -12,7 +12,8 @@ import {
   type CameraCaptureProvider,
 } from '../../features/camera';
 import { LOCALE_NAMES } from '../../features/i18n/strings';
-import { loadSegmenter } from '../../features/segmentation/onDevice';
+import { resolveBackground } from '../../features/backgrounds/BackgroundLibrary';
+import { ON_DEVICE, drawLiveCutout, loadSegmenter } from '../../features/segmentation/onDevice';
 import { KioskButton, PositioningGuide, Screen, Title, type KioskContext } from './ui';
 
 /** Formats the API accepts as an original capture. Anything else falls back to a stream frame. */
@@ -22,7 +23,9 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
   const { template, t, session, send, assetUrl } = ctx;
   // Fetch the background-removal model while the visitor is still on the welcome screen.
   useEffect(() => {
+    if (!ON_DEVICE) return;
     void loadSegmenter().catch(() => undefined);
+    void loadSegmenter('VIDEO').catch(() => undefined);
   }, []);
   return (
     <Screen className="justify-between">
@@ -82,7 +85,9 @@ export function InstructionsStage({ ctx }: { ctx: KioskContext }) {
 type CameraPhase = 'starting' | 'ready' | 'countdown' | 'capturing' | 'error';
 
 export function CameraStage({ ctx }: { ctx: KioskContext }) {
-  const { template, t, send, store } = ctx;
+  const { template, t, send, store, session, assetUrl } = ctx;
+  const liveRef = useRef<HTMLCanvasElement>(null);
+  const [live, setLive] = useState(false);
   const managerRef = useRef<CameraManager>(null);
   managerRef.current ??= new CameraManager();
   const manager = managerRef.current;
@@ -114,6 +119,38 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
       : null;
   const [count, setCount] = useState(0);
   const facing = template.capture.facingMode;
+
+  // Live preview: the visitor already cut out and standing on the chosen backdrop.
+  // Falls back to the plain camera picture if the model cannot run here.
+  useEffect(() => {
+    if (!stream || !ON_DEVICE) return;
+    let stopped = false;
+    let backdrop: HTMLImageElement | null = null;
+    const image = new Image();
+    image.onload = () => (backdrop = image);
+    image.src = assetUrl(resolveBackground(template, session.backgroundId).image);
+    const work = { small: document.createElement('canvas'), alpha: document.createElement('canvas') };
+    const loop = async () => {
+      while (!stopped) {
+        const video = videoRef.current;
+        const target = liveRef.current;
+        if (!video || !target) break;
+        try {
+          const drawn = await drawLiveCutout(video, target, backdrop, work, performance.now(), facing === 'user');
+          if (drawn && !stopped) setLive(true);
+        } catch {
+          setLive(false);
+          break;
+        }
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+    };
+    void loop();
+    return () => {
+      stopped = true;
+      setLive(false);
+    };
+  }, [stream, template, session.backgroundId, assetUrl, facing]);
 
   const start = useCallback(async () => {
     setPhase('starting');
@@ -225,9 +262,20 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
             mirrored={facing === 'user'}
             className="absolute inset-0 h-full w-full object-contain"
           />
+          <canvas
+            ref={liveRef}
+            aria-hidden
+            className={`absolute inset-0 h-full w-full object-contain ${live ? '' : 'invisible'}`}
+          />
           {phase !== 'error' && hasFrame && <PositioningGuide />}
         </div>
       </div>
+
+      {session.shotCount > 1 && phase !== 'error' && (
+        <p className="absolute inset-x-0 top-[max(1.5rem,env(safe-area-inset-top))] text-center text-3xl font-semibold drop-shadow">
+          {t('camera.shot', { n: session.shots.length + 1, total: session.shotCount })}
+        </p>
+      )}
 
       {phase === 'starting' && (
         <p className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-2xl">{t('camera.starting')}</p>

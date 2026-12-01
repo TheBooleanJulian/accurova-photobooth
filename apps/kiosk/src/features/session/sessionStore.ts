@@ -15,6 +15,9 @@ export interface SessionPersistence {
   saveState(state: SessionState): Promise<void>;
   loadImage(): Promise<Blob | null>;
   saveImage(image: Blob | null): Promise<void>;
+  /** Confirmed shots of a photo strip. Optional: without it a reload restarts the shots. */
+  loadShots?(): Promise<Blob[] | null>;
+  saveShots?(images: Blob[]): Promise<void>;
   clear(): Promise<void>;
 }
 
@@ -22,21 +25,31 @@ export interface SessionPersistence {
 export function indexedDbPersistence(templateId: string): SessionPersistence {
   const stateKey = `photobooth:${templateId}:session`;
   const imageKey = `photobooth:${templateId}:capture`;
+  const shotsKey = `photobooth:${templateId}:shots`;
   return {
     loadState: async () => (await get<SessionState>(stateKey)) ?? null,
     saveState: (state) => set(stateKey, state),
     loadImage: async () => (await get<Blob>(imageKey)) ?? null,
     saveImage: (image) => (image ? set(imageKey, image) : del(imageKey)),
+    loadShots: async () => (await get<Blob[]>(shotsKey)) ?? null,
+    saveShots: (images) => (images.length ? set(shotsKey, images) : del(shotsKey)),
     clear: async () => {
-      await Promise.all([del(stateKey), del(imageKey)]);
+      await Promise.all([del(stateKey), del(imageKey), del(shotsKey)]);
     },
   };
 }
 
-export function memoryPersistence(): SessionPersistence & { state: SessionState | null; image: Blob | null } {
+export function memoryPersistence(): SessionPersistence & { state: SessionState | null; image: Blob | null; shots: Blob[] } {
   return {
     state: null,
     image: null,
+    shots: [],
+    async loadShots() {
+      return this.shots;
+    },
+    async saveShots(images) {
+      this.shots = images;
+    },
     async loadState() {
       return this.state;
     },
@@ -52,6 +65,7 @@ export function memoryPersistence(): SessionPersistence & { state: SessionState 
     async clear() {
       this.state = null;
       this.image = null;
+      this.shots = [];
     },
   };
 }
@@ -60,8 +74,10 @@ export interface SessionStore {
   session: SessionState;
   /** False until a previous session (if any) has been restored. */
   hydrated: boolean;
-  /** The captured image for the current session, in memory. */
+  /** The image under review, in memory. */
   captureImage: Blob | null;
+  /** Confirmed shots, in window order. */
+  shotImages: Blob[];
   send(event: SessionEvent): void;
   /** Records a capture: keeps the original Blob untouched and moves to review. */
   setCapture(image: Blob, record: CaptureRecord): void;
@@ -75,6 +91,8 @@ export interface SessionStoreOptions {
   now?: () => number;
   /** Sessions older than this are not resumed after a reload. */
   maxAgeMs?: number;
+  /** Photos per session (frame windows). Default 1. */
+  shotCount?: number;
 }
 
 /**
@@ -91,21 +109,27 @@ export function createSessionStore(options: SessionStoreOptions): StoreApi<Sessi
     const apply = (next: SessionState, image?: Blob | null) => {
       const previous = getState().session;
       if (next === previous && image === undefined) return;
-      const dropImage = image === undefined && next.capture === null && getState().captureImage !== null;
-      const captureImage = image !== undefined ? image : dropImage ? null : getState().captureImage;
-      setState({ session: next, captureImage });
+      const current = getState();
+      // A confirmed shot moves the image under review onto the strip.
+      const confirmed = next.shots.length > previous.shots.length && current.captureImage !== null;
+      const shotImages = next.shots.length === 0 ? [] : confirmed ? [...current.shotImages, current.captureImage!] : current.shotImages;
+      const dropImage = image === undefined && next.capture === null && current.captureImage !== null;
+      const captureImage = image !== undefined ? image : dropImage ? null : current.captureImage;
+      setState({ session: next, captureImage, shotImages });
       if (next.stage === 'welcome') {
         safely(persistence.clear());
         return;
       }
       safely(persistence.saveState(next));
       if (image !== undefined || dropImage) safely(persistence.saveImage(captureImage));
+      if (shotImages !== current.shotImages && persistence.saveShots) safely(persistence.saveShots(shotImages));
     };
 
     return {
-      session: initialSession(options.templateId, options.defaultLocale),
+      session: initialSession(options.templateId, options.defaultLocale, options.shotCount ?? 1),
       hydrated: false,
       captureImage: null,
+      shotImages: [],
 
       send(event) {
         apply(transition(getState().session, event));
@@ -119,14 +143,23 @@ export function createSessionStore(options: SessionStoreOptions): StoreApi<Sessi
       async hydrate() {
         try {
           const saved = await persistence.loadState();
-          if (saved && saved.templateId === options.templateId) {
+          const shotCount = options.shotCount ?? 1;
+          if (saved && saved.templateId === options.templateId && (saved.shotCount ?? 1) === shotCount) {
+            const withShots: SessionState = { ...saved, shotCount, shots: saved.shots ?? [] };
             const image = await persistence.loadImage();
-            const resumed = resumeSession(saved, {
+            const shots = (await persistence.loadShots?.()) ?? [];
+            const imagesPresent =
+              withShots.stage === 'review' ? image !== null : shots.length === withShots.shots.length;
+            const resumed = resumeSession(withShots, {
               now: now(),
-              hasCaptureImage: image !== null,
+              hasCaptureImage: imagesPresent,
               maxAgeMs: options.maxAgeMs ?? 15 * 60 * 1000,
             });
-            setState({ session: resumed, captureImage: resumed.capture ? image : null });
+            setState({
+              session: resumed,
+              captureImage: resumed.capture ? image : null,
+              shotImages: resumed.shots.length ? shots.slice(0, resumed.shots.length) : [],
+            });
             if (resumed.stage === 'welcome') safely(persistence.clear());
           }
         } catch {

@@ -32,6 +32,13 @@ export interface SponsorLayer {
   align?: 'left' | 'center' | 'right';
 }
 
+/** One visitor photo in one window (photo strips have several). */
+export interface CompositeShot {
+  window: Rect;
+  foreground: Drawable;
+  subjectBox: SubjectBox;
+}
+
 export interface CompositeInput {
   output: Size;
   /** Transparent area of the frame, in canvas pixels. */
@@ -44,6 +51,10 @@ export interface CompositeInput {
   sponsors?: SponsorLayer[];
   /** 0 disables the contact shadow. */
   shadowOpacity?: number;
+  /** Photo strips: every window with its own shot. Replaces window/foreground/subjectBox when given. */
+  shots?: CompositeShot[];
+  /** Places each visitor relative to its window rather than the background photograph. */
+  windowComposition?: Composition;
 }
 
 export interface CompositeReport {
@@ -64,14 +75,38 @@ export interface CompositeReport {
  * Layers 1-3 are clipped to the window so nothing bleeds under a translucent frame.
  */
 export function drawComposite(ctx: Context2D, input: CompositeInput): CompositeReport {
-  const { output, window, background, foreground, frame } = input;
+  const { output, frame } = input;
   const layers: string[] = [];
+  const shots = input.shots ?? [{ window: input.window, foreground: input.foreground, subjectBox: input.subjectBox }];
+  let first: SubjectPlacement | null = null;
+  for (const shot of shots) {
+    const placement = drawShot(ctx, input, shot, layers);
+    first ??= placement;
+  }
+
+  ctx.drawImage(frame.source, 0, 0, output.width, output.height);
+  layers.push('frame');
+
+  for (const sponsor of input.sponsors ?? []) {
+    const fitted = fitContain(sponsor.image, sponsor.box, sponsor.align);
+    ctx.drawImage(sponsor.image.source, fitted.x, fitted.y, fitted.width, fitted.height);
+    layers.push(`sponsor:${sponsor.id}`);
+  }
+
+  return { placement: first!, layers, subjectUpscale: first!.scale };
+}
+
+/** Background, shadow and visitor for one window, clipped to it. */
+function drawShot(ctx: Context2D, input: CompositeInput, shot: CompositeShot, layers: string[]): SubjectPlacement {
+  const { background } = input;
+  const { window, foreground } = shot;
+  // With a window composition the visitor is placed against the window itself.
   const placement = placeSubject({
     foreground,
-    subjectBox: input.subjectBox,
-    background,
+    subjectBox: shot.subjectBox,
+    background: input.windowComposition ? { width: window.width, height: window.height } : background,
     window,
-    composition: input.composition,
+    composition: input.windowComposition ?? input.composition,
   });
 
   ctx.save();
@@ -102,17 +137,7 @@ export function drawComposite(ctx: Context2D, input: CompositeInput): CompositeR
   ctx.drawImage(foreground.source, rect.x, rect.y, rect.width, rect.height);
   layers.push('visitor');
   ctx.restore();
-
-  ctx.drawImage(frame.source, 0, 0, output.width, output.height);
-  layers.push('frame');
-
-  for (const sponsor of input.sponsors ?? []) {
-    const fitted = fitContain(sponsor.image, sponsor.box, sponsor.align);
-    ctx.drawImage(sponsor.image.source, fitted.x, fitted.y, fitted.width, fitted.height);
-    layers.push(`sponsor:${sponsor.id}`);
-  }
-
-  return { placement, layers, subjectUpscale: placement.scale };
+  return placement;
 }
 
 export interface CanvasLike {

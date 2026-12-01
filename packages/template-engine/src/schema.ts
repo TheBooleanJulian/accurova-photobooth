@@ -46,7 +46,7 @@ export const backgroundSchema = z.object({
 
 export const sponsorSlotSchema = z.object({
   id: slug,
-  position: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right']),
+  position: z.enum(['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right']),
   asset: assetPath,
   enabled: z.boolean().default(true),
   /** Box the logo is fitted into (aspect ratio preserved), normalised to the frame. */
@@ -62,6 +62,18 @@ export const frameSchema = z.object({
   targetAspectRatio: aspectRatio,
   /** Transparent area of the frame the composite shows through, normalised to the frame. */
   photoWindow: z.object({ x: unit, y: unit, width: unit, height: unit }),
+  /**
+   * Several photo windows (a photo strip): one shot per window, top to bottom.
+   * When given, the first entry should equal `photoWindow`.
+   */
+  photoWindows: z.array(z.object({ x: unit, y: unit, width: unit, height: unit })).min(1).optional(),
+  /**
+   * Places the visitor relative to each window instead of the background
+   * photograph: needed when windows are much wider than the backgrounds.
+   */
+  windowComposition: z
+    .object({ subjectAnchorX: unit, subjectAnchorY: unit, subjectScale: z.number().gt(0).max(1.5) })
+    .optional(),
   branding: z.object({
     brandName: z.string().min(1),
     showBrandLogo: z.boolean(),

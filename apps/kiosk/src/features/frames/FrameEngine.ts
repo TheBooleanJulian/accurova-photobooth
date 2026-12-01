@@ -13,8 +13,10 @@ import {
 export interface LoadedFrame {
   config: FrameConfig;
   image: Drawable<CanvasImageSource>;
-  /** The photo window in canvas pixels. */
+  /** The (first) photo window in canvas pixels. */
   window: Rect;
+  /** Every photo window in canvas pixels, top to bottom: one shot each. */
+  windows: Rect[];
   sponsors: SponsorLayer[];
   warnings: string[];
 }
@@ -83,11 +85,13 @@ export class FrameEngine {
     const { image, validation: asset } = await adapter.load(this.assetUrl(frame.asset), output);
     if (!image) throw new FrameError(frame.id, asset);
 
-    const window = denormalize(frame.photoWindow, output);
+    const windows = (frame.photoWindows ?? [frame.photoWindow]).map((w) => denormalize(w, output));
+    const window = windows[0]!;
+    const pixels = this.readPixels(image, output);
     const validation = mergeValidation(
       asset,
       validateFrameGeometry(frame, image),
-      validateWindowTransparency(this.readPixels(image, output), window, output),
+      ...windows.map((w) => validateWindowTransparency(pixels, w, output)),
     );
     if (!validation.ok) throw new FrameError(frame.id, validation);
 
@@ -101,7 +105,7 @@ export class FrameEngine {
             id: slot.id,
             image: await this.loadSponsor(this.assetUrl(slot.asset), box),
             box,
-            align: slot.position.endsWith('left') ? 'left' : slot.position.endsWith('right') ? 'right' : 'center',
+            align: slot.position.endsWith('-left') ? 'left' : slot.position.endsWith('-right') ? 'right' : 'center',
           });
         } catch {
           // A missing logo must not cost the visitor their photograph.
@@ -109,7 +113,7 @@ export class FrameEngine {
         }
       }
     }
-    return { config: frame, image, window, sponsors, warnings };
+    return { config: frame, image, window, windows, sponsors, warnings };
   }
 }
 

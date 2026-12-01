@@ -24,13 +24,14 @@ const capture: CaptureRecord = {
 const T0 = Date.parse('2026-11-12T01:00:00Z');
 const run = (events: SessionEvent[], from = initialSession('lrdt', 'en')) => events.reduce(transition, from);
 
+// welcome -> instructions -> background -> camera -> review -> processing (one shot)
 const toProcessing: SessionEvent[] = [
   { type: 'START', at: T0 },
   { type: 'READY' },
-  { type: 'CAPTURED', capture },
-  { type: 'CONFIRM_PHOTO' },
   { type: 'SELECT_BACKGROUND', backgroundId: 'marina-bay-sands' },
   { type: 'CONFIRM_BACKGROUND' },
+  { type: 'CAPTURED', capture },
+  { type: 'CONFIRM_PHOTO' },
 ];
 const delivered: SessionEvent = { type: 'DELIVERED', token: 'tok', expiresAt: '2026-11-13T01:00:00Z' };
 
@@ -42,7 +43,7 @@ describe('session machine', () => {
       state = transition(state, event);
       stages.push(state.stage);
     }
-    expect(stages).toEqual(['instructions', 'camera', 'review', 'background', 'background', 'processing', 'processing', 'processing', 'result', 'complete']);
+    expect(stages).toEqual(['instructions', 'background', 'background', 'camera', 'review', 'processing', 'processing', 'processing', 'result', 'complete']);
     expect(state).toMatchObject({ sessionId: 's1', jobId: 'j1', backgroundId: 'marina-bay-sands', delivery: { token: 'tok' } });
   });
 
@@ -51,7 +52,7 @@ describe('session machine', () => {
     for (const event of [{ type: 'READY' }, { type: 'CONFIRM_PHOTO' }, delivered, { type: 'DONE' }, { type: 'RETAKE' }] as SessionEvent[]) {
       expect(transition(welcome, event)).toBe(welcome);
     }
-    const background = run(toProcessing.slice(0, 4));
+    const background = run(toProcessing.slice(0, 2));
     expect(transition(background, { type: 'CONFIRM_BACKGROUND' })).toBe(background); // nothing selected yet
     const processing = run(toProcessing);
     expect(transition(processing, { type: 'BACK' })).toBe(processing); // no leaving mid-processing
@@ -64,8 +65,23 @@ describe('session machine', () => {
   });
 
   it('counts retakes and discards everything made from the old photo', () => {
-    const state = run([...toProcessing.slice(0, 3), { type: 'RETAKE' }]);
+    const state = run([...toProcessing.slice(0, 5), { type: 'RETAKE' }]);
     expect(state).toMatchObject({ stage: 'camera', capture: null, retakes: 1 });
+  });
+
+  it('takes one shot per frame window before processing', () => {
+    const strip = initialSession('lrdt', 'en', 2);
+    const afterFirst = run(toProcessing, strip);
+    expect(afterFirst).toMatchObject({ stage: 'camera', shots: [capture], capture: null });
+    // A retake of the second shot keeps the first.
+    const retaken = run([{ type: 'CAPTURED', capture }, { type: 'RETAKE' }], afterFirst);
+    expect(retaken).toMatchObject({ stage: 'camera', shots: [capture], retakes: 1 });
+    const done = run([{ type: 'CAPTURED', capture }, { type: 'CONFIRM_PHOTO' }], retaken);
+    expect(done).toMatchObject({ stage: 'processing', shots: [capture, capture] });
+    // A failed strip that needs a retake starts all shots again.
+    const failed = transition(done, { type: 'FAILED', error: { code: 'no-subject', retryable: false, retake: true } });
+    expect(transition(failed, { type: 'RETAKE' })).toMatchObject({ stage: 'camera', shots: [] });
+    expect(transition(strip, { type: 'RESET' }).shotCount).toBe(2);
   });
 
   it('handles processing failures: retry in place, retake, or go back', () => {
@@ -75,7 +91,7 @@ describe('session machine', () => {
     const network = transition(processing, { type: 'FAILED', error: { code: 'network', retryable: true, retake: false } });
     expect(isBusy(network)).toBe(false);
     expect(transition(network, { type: 'RETRY' })).toMatchObject({ stage: 'processing', error: null, sessionId: 's1' });
-    expect(transition(network, { type: 'BACK' })).toMatchObject({ stage: 'background', error: null });
+    expect(transition(network, { type: 'BACK' })).toMatchObject({ stage: 'background', error: null, shots: [] });
 
     const noSubject = transition(processing, { type: 'FAILED', error: { code: 'no-subject', retryable: false, retake: true } });
     expect(transition(noSubject, { type: 'RETRY' })).toBe(noSubject); // not retryable
@@ -98,8 +114,10 @@ describe('resumeSession', () => {
   const at = (events: SessionEvent[]) => run(events);
 
   it('resumes early stages and stages whose photograph survived', () => {
-    expect(resumeSession(at(toProcessing.slice(0, 2)), context).stage).toBe('camera');
-    expect(resumeSession(at(toProcessing.slice(0, 3)), context).stage).toBe('review');
+    expect(resumeSession(at(toProcessing.slice(0, 1)), context).stage).toBe('instructions');
+    expect(resumeSession(at(toProcessing.slice(0, 3)), context).stage).toBe('background');
+    expect(resumeSession(at(toProcessing.slice(0, 4)), context).stage).toBe('camera');
+    expect(resumeSession(at(toProcessing.slice(0, 5)), context).stage).toBe('review');
     expect(resumeSession(at(toProcessing), context)).toMatchObject({ stage: 'processing', error: null });
   });
 
@@ -133,16 +151,23 @@ describe('session store', () => {
     await store.getState().hydrate();
     store.getState().send({ type: 'START', at: T0 });
     store.getState().send({ type: 'READY' });
+    store.getState().send({ type: 'SELECT_BACKGROUND', backgroundId: 'marina-bay-sands' });
+    store.getState().send({ type: 'CONFIRM_BACKGROUND' });
     store.getState().setCapture(image, capture);
-    store.getState().send({ type: 'CONFIRM_PHOTO' });
     await flush();
     expect(persistence.image).toBe(image); // the same Blob, never re-encoded
-    expect(persistence.state?.stage).toBe('background');
+    expect(persistence.state?.stage).toBe('review');
 
     const reloaded = createSessionStore({ templateId: 'lrdt', defaultLocale: 'en', persistence, now: () => T0 + 5000 });
     expect(reloaded.getState().hydrated).toBe(false);
     await reloaded.getState().hydrate();
-    expect(reloaded.getState()).toMatchObject({ hydrated: true, captureImage: image, session: { stage: 'background' } });
+    expect(reloaded.getState()).toMatchObject({ hydrated: true, captureImage: image, session: { stage: 'review' } });
+
+    // Confirming moves the image onto the strip; processing resumes with it.
+    reloaded.getState().send({ type: 'CONFIRM_PHOTO' });
+    await flush();
+    expect(reloaded.getState()).toMatchObject({ captureImage: null, shotImages: [image], session: { stage: 'processing' } });
+    expect(persistence.shots).toEqual([image]);
   });
 
   it('drops the stored image on retake and clears everything on reset', async () => {
@@ -150,6 +175,8 @@ describe('session store', () => {
     const store = createSessionStore({ templateId: 'lrdt', defaultLocale: 'en', persistence });
     store.getState().send({ type: 'START', at: T0 });
     store.getState().send({ type: 'READY' });
+    store.getState().send({ type: 'SELECT_BACKGROUND', backgroundId: 'marina-bay-sands' });
+    store.getState().send({ type: 'CONFIRM_BACKGROUND' });
     store.getState().setCapture(image, capture);
     store.getState().send({ type: 'RETAKE' });
     await flush();

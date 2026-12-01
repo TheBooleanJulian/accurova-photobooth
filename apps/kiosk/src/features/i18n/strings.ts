@@ -38,6 +38,7 @@ export const DEFAULT_STRINGS: LocaleStrings = {
   "camera.take": "Take photo",
   "camera.starting": "Starting the camera…",
   "camera.retry": "Try again",
+  "camera.shot": "Photo {n} of {total}",
   "background.back": "Back",
   "processing.session": "Getting ready…",
   "processing.upload": "Sending your photo…",
