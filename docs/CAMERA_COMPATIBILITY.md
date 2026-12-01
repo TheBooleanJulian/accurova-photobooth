@@ -5,12 +5,11 @@ Only measured results go in the tables below. Expectations are marked as such.
 ## What is known before testing
 
 - Safari added the ImageCapture API in **18.4** (per caniuse / MDN data, checked 2026-11-11).
-- The iPad Pro 10.5" (2017) cannot be updated past **iPadOS 17**, so on the
-  reference device ImageCapture is expected to be **absent** and the kiosk is
-  expected to use stream frames. Newer iPads on 18.4+ should get real stills.
-- The front camera on that iPad is a 7 MP sensor, but browsers usually expose
-  far less than sensor resolution through a video stream. The actual ceiling
-  is unknown until measured.
+- The booth device is an **iPad mini** (since 2026-12-02; it replaced the iPad Pro
+  10.5" (2017), which could not get past iPadOS 17 and so had no ImageCapture).
+- Browsers usually expose less than sensor resolution through a video stream.
+  On the iPad mini the front Ultra Wide camera is capped at 2736×2052 in Safari,
+  while the system camera (native capture) produced 3024×4032.
 
 ## Test protocol (about 10 minutes)
 
@@ -43,15 +42,13 @@ manual, more detailed version.
 
 | Date | Device | OS / browser | Mode | Camera | ImageCapture | Stream max (W×H) | Stream capture | Native capture | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| _pending_ | iPad Pro 10.5" (2017) | | Safari tab | Front | | | | | |
-| _pending_ | iPad Pro 10.5" (2017) | | Safari tab | Rear | | | | | |
-| _pending_ | iPad Pro 10.5" (2017) | | Home Screen | Front | | | | | |
+| 2026-12-01 | iPad mini (new; exact model not recorded) | UA says iPadOS 18_6, Safari 26.0 (the UA's OS version may be frozen) | Safari tab | Front Ultra Wide (default pick) | Yes | 2736×2052 | 2052×2736 (5.6 MP) JPEG, 112 ms | Not run | Verdict "acceptable" (above the 2000 px minimum, below the 3000 px preferred). ImageCapture gave the same size as the stream, 1189 ms. Probe: requests above 2736×2052 are clamped to it. The plain "Front Camera" (32BD…) was listed but not tested. |
+| 2026-12-01 | iPad mini (as above) | as above | Safari tab | Rear | Yes | 4032×3024 | 3024×4032 (12.2 MP) JPEG, 161 ms | Not run | Verdict "preferred". ImageCapture gave 3024×4032 in 851 ms. Probe delivered every size up to 4032×3024. |
+| 2026-12-01 | iPad mini (as above) | as above | Safari tab, after hiding and showing the tab | Front Ultra Wide | Yes, but degraded | 2736×2052 | 2052×2736 JPEG, 144 ms | **3024×4032 (12.2 MP), 5689 ms**, camera not recorded | ImageCapture returned **1080×1920 (below minimum)** in 512 ms while the same track still streamed 2052×2736. The track had muted and unmuted, not ended, so the kiosk did not restart it. The kiosk now falls back to a stream frame when a still is smaller than the stream. Native capture needs a person to take and confirm the photo. |
+| _pending_ | iPad mini | | Safari tab | **Front Camera** (`32BD…`, not Ultra Wide) | | | | | Pick it in the diagnostics camera list and run the capture tests. If it streams larger than 2736×2052 the kiosk should prefer it. |
+| _pending_ | iPad mini | | Home Screen | Front | | | | | |
 
-Operator notes without an exported report:
-
-| Date | Device | What was observed | Still missing |
-| --- | --- | --- | --- |
-| 2026-11-12 | iPad Pro 10.5" (2017) | The diagnostics page selected **stream frames** as the capture method (so ImageCapture is unavailable, as expected). The report could not be exported; the iPad has battery problems. | Stream and capture dimensions, OS version, installed-mode behaviour. Use **Run full test** and the QR code. |
+The iPad Pro 10.5" (2017) is no longer the booth device (decision 2026-12-02). Its one run, on 2026-11-12, selected stream frames because ImageCapture was missing; no report was exported.
 
 ### Simulated / non-target (not evidence about the iPad)
 
