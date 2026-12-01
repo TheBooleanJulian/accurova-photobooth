@@ -6,6 +6,7 @@ import {
   StreamCaptureProvider,
   evaluateQuality,
   selectProvider,
+  stillSmallerThanStream,
   toCameraError,
   toCaptureRecord,
   type CameraCaptureProvider,
@@ -171,9 +172,13 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
         return { image, latency: performance.now() - started };
       };
       let shot = await take(selection.method === 'imagecapture' ? still : frame);
-      if (!UPLOADABLE.has(shot.image.mimeType) && selection.method === 'imagecapture') {
-        // The still is in a format the pipeline cannot read (e.g. HEIC): use a stream
-        // frame instead. It is recorded as `stream`, never passed off as a still.
+      if (
+        selection.method === 'imagecapture' &&
+        (!UPLOADABLE.has(shot.image.mimeType) || stillSmallerThanStream(shot.image, manager.getInfo()))
+      ) {
+        // The still is in a format the pipeline cannot read (e.g. HEIC), or Safari
+        // handed back a still smaller than the live stream: use a stream frame
+        // instead. It is recorded as `stream`, never passed off as a still.
         shot = await take(frame);
       }
 
