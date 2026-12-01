@@ -21,7 +21,7 @@ Legend: ✅ done · 🟡 built, awaiting validation · ⬜ not started
   The iPad Pro 10.5" (2017) was dropped as the booth device.
 - ✅ Capture strategy: ImageCapture stills, falling back to a stream frame when the still is
   smaller than the stream (seen after the tab was hidden and shown) or not JPEG/PNG
-- ⬜ Test the iPad mini's non-Ultra-Wide "Front Camera"; prefer it if it streams larger
+- ⬜ Test the iPad mini's non-Ultra-Wide "Front Camera" (the full test now covers every listed camera); prefer it if it streams larger
 - ⬜ Home Screen (installed) run on the iPad mini
 
 ### Answered: the open question
@@ -52,7 +52,7 @@ person to take and confirm the photo, so it cannot run unattended.
 - ✅ SVG and PNG adapters, sponsor slots, frame baked into the exported JPEG
 - ✅ Validation: unsafe SVG refused, PNG transparency, geometry, photo-window transparency
 - ✅ Last-good fallback when a replacement frame fails
-- ⬜ Final artwork from the client (placeholder still in use), text outlined
+- 🟡 Client logo in (vector trace of their JPG, `branding/lrdt-logo.svg`, also in the frame header); border, pattern and tagline text still placeholder; swap in their original vector logo if they have one
 - ⬜ Admin upload and activation UI (M7)
 
 ## M6 — Visitor application ⬜
