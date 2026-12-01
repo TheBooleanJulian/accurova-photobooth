@@ -13,6 +13,7 @@
     "@accurova/image-engine": "*",
     "@accurova/shared-types": "*",
     "@accurova/template-engine": "*",
+    "@mediapipe/tasks-vision": "^1.2.3",
     "idb-keyval": "^6.3.0",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",

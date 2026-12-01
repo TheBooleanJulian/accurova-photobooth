@@ -56,6 +56,11 @@ export interface PipelineDeps {
   sleep?: (ms: number) => Promise<void>;
   /** How long to wait for segmentation before failing (default 90 s). */
   jobTimeoutMs?: number;
+  /**
+   * Background removal on the device. When given, the original is not uploaded
+   * and no server job runs: session → segment (device) → compose → deliver.
+   */
+  segmentLocally?: (capture: Blob) => Promise<{ foreground: Drawable<CanvasImageSource>; subjectBox: [number, number, number, number] }>;
 }
 
 function toSessionError(error: unknown, step: PipelineStep): SessionError {
@@ -134,6 +139,46 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
     const foreground = await retrying(() => deps.api.fetchForeground(job));
     return { id, job, foreground };
   };
+
+  if (deps.segmentLocally) {
+    try {
+      enter('session');
+      let id = input.sessionId ?? null;
+      if (!id) {
+        id = (await retrying(() => deps.api.createSession(input.template.id))).sessionId;
+        input.onSession?.(id);
+      }
+      const sessionId: string = id;
+      enter('segment');
+      const cut = await deps.segmentLocally(input.capture);
+      enter('compose');
+      const final = await deps.render({
+        template: input.template,
+        background: input.background,
+        frame: input.frame,
+        foreground: cut.foreground,
+        subjectBox: cut.subjectBox,
+      });
+      enter('deliver');
+      const delivery = await retrying(() => deps.api.uploadResult(sessionId, final.blob));
+      const job: JobView = {
+        jobId: 'on-device',
+        sessionId,
+        status: 'done',
+        error: null,
+        attempts: 1,
+        provider: 'on-device',
+        width: cut.foreground.width,
+        height: cut.foreground.height,
+        subjectBox: cut.subjectBox,
+        foregroundUrl: null,
+      };
+      return { sessionId, delivery, final, job };
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'aborted') throw error;
+      throw new PipelineError(step, toSessionError(error, step), (error as Error).message ?? 'Processing failed');
+    }
+  }
 
   try {
     let server;
