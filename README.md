@@ -5,8 +5,8 @@ capture, segmentation, background compositing, branded frames and QR delivery;
 **templates** define the client, backgrounds, frame, sponsors and copy.
 Little Red Dot Tours is the first template, not the application's identity.
 
-**Status: M0 (foundation) and M1 (camera proof of concept) are built. M1 still
-needs validating on the physical iPad.** See [ROADMAP.md](ROADMAP.md).
+**Status: M0 (foundation) and M1 (camera proof of concept) are built, and M1 was
+validated on the booth iPad mini (2026-12-01).** See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 

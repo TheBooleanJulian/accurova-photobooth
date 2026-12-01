@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { deviceHint } from '../CameraCapabilities';
-import { guessFacing, listCameras } from '../CameraDeviceRegistry';
-import { evaluateQuality, probeStreamResolutions, selectProvider, toCaptureRecord } from '../CameraDiagnostics';
+import { guessFacing, listCameras, untestedCameras } from '../CameraDeviceRegistry';
+import {
+  evaluateQuality,
+  probeStreamResolutions,
+  selectProvider,
+  stillSmallerThanStream,
+  toCaptureRecord,
+} from '../CameraDiagnostics';
 import { CameraManager } from '../CameraManager';
 import type { CameraCapabilities } from '../types';
 import { FakeTrack, fakeMediaDevices, jpeg } from './fakes';
@@ -11,6 +17,38 @@ const caps = (over: Partial<Record<'imagecapture' | 'stream' | 'native', boolean
   { method: 'stream', supported: over.stream ?? false, automated: true, nativeStill: false },
   { method: 'native', supported: over.native ?? false, automated: false, nativeStill: true },
 ];
+
+describe('untestedCameras', () => {
+  const ipadMini = [
+    { deviceId: 'B84A', label: 'Front Ultra Wide Camera', facing: 'user' as const },
+    { deviceId: 'F217', label: 'Back Camera', facing: 'environment' as const },
+    { deviceId: '32BD', label: 'Front Camera', facing: 'user' as const },
+  ];
+
+  it('returns the second front camera that facingMode never opened', () => {
+    expect(untestedCameras(ipadMini, ['B84A', 'F217']).map((d) => d.label)).toEqual(['Front Camera']);
+  });
+
+  it('skips devices without an id (labels hidden before permission)', () => {
+    expect(untestedCameras([{ deviceId: '', label: 'Camera 1' }], [undefined])).toEqual([]);
+  });
+});
+
+describe('stillSmallerThanStream', () => {
+  it('flags the iPad mini case: a 1080×1920 still from a 2052×2736 stream', () => {
+    expect(stillSmallerThanStream({ width: 1080, height: 1920 }, { width: 2052, height: 2736 })).toBe(true);
+  });
+
+  it('keeps a still that matches or beats the stream, in either orientation', () => {
+    expect(stillSmallerThanStream({ width: 2052, height: 2736 }, { width: 2736, height: 2052 })).toBe(false);
+    expect(stillSmallerThanStream({ width: 3024, height: 4032 }, { width: 2052, height: 2736 })).toBe(false);
+  });
+
+  it('keeps the still when the stream size is unknown', () => {
+    expect(stillSmallerThanStream({ width: 1080, height: 1920 }, null)).toBe(false);
+    expect(stillSmallerThanStream({ width: 1080, height: 1920 }, { width: 0, height: 0 })).toBe(false);
+  });
+});
 
 describe('selectProvider', () => {
   it('prefers a real still photo when ImageCapture is supported', () => {

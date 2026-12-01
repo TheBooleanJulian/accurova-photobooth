@@ -61,6 +61,20 @@ export function selectProvider(capabilities: CameraCapabilities[], override: Pro
   return { method: null, overridden: false, reason: 'No automated capture method is available on this device.' };
 }
 
+/**
+ * True when a still came out smaller than a frame of the live stream would be.
+ * Seen on an iPad mini (Safari 26, 2026-12-01): after the tab was hidden and
+ * shown again, takePhoto() returned 1080×1920 while the same track still
+ * streamed 2052×2736. A stream frame is then the better picture.
+ */
+export function stillSmallerThanStream(
+  still: { width: number; height: number },
+  stream: { width: number; height: number } | null | undefined,
+): boolean {
+  if (!stream || stream.width <= 0 || stream.height <= 0) return false;
+  return Math.max(still.width, still.height) < Math.max(stream.width, stream.height);
+}
+
 export function toCaptureRecord(image: CapturedImage, latencyMs: number, capturedAt = new Date()): CaptureRecord {
   return {
     captureMethod: image.captureMethod,

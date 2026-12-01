@@ -5,13 +5,13 @@
   "defaultLocale": "en",
   "locales": ["en", "zh-CN"],
   "branding": {
-    "logo": "branding/logo-placeholder.svg",
+    "logo": "branding/lrdt-logo.svg",
     "tagline": "YOUR SINGAPORE STORY",
     "photographyCredit": "Photography by Accurova",
     "colors": {
       "background": "#F7F0E3",
       "surface": "#FFFBF3",
-      "primary": "#8E1B1B",
+      "primary": "#9E0F15",
       "text": "#2B1D1A"
     }
   },
@@ -113,7 +113,7 @@
     {
       "id": "lrdt-standard-frame",
       "name": "Little Red Dot Tours Standard Frame",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "asset": "frames/lrdt-standard-frame.svg",
       "format": "svg",
       "targetAspectRatio": "9:16",
