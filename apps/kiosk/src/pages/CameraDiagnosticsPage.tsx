@@ -14,6 +14,7 @@ import {
   detectEnvironment,
   evaluateQuality,
   listCameras,
+  untestedCameras,
   probeStreamResolutions,
   selectProvider,
   toCameraError,
@@ -267,7 +268,8 @@ export function CameraDiagnosticsPage() {
 
   /**
    * One tap: measures the front and then the rear camera (stream, capture,
-   * resolution probe) and leaves the results in the QR code below.
+   * resolution probe), then streams and captures from every other camera the
+   * device lists, and leaves the results in the QR code below.
    */
   const runFullTest = async () => {
     const top = RESOLUTION_PRESETS[0]!;
@@ -298,6 +300,24 @@ export function CameraDiagnosticsPage() {
         setBusy(`Probing ${name} camera ${done}/${total}…`),
       );
       probed.push(...tagProbes(results, side));
+    }
+    // Every other camera (e.g. the iPad mini's second front camera), opened by deviceId.
+    for (const camera of untestedCameras(await listCameras(), runs.map((r) => r.info.deviceId))) {
+      const side = camera.facing ?? 'user';
+      await start({ deviceId: camera.deviceId, width: top.width, height: top.height });
+      if (!manager.isLive()) {
+        addLog(`Full test: ${camera.label} unavailable`);
+        continue;
+      }
+      const frame = await waitForFrame();
+      const info = manager.getInfo();
+      if (info) runs.push({ facing: side, info, frame });
+      if (frame) {
+        await captureWith(new StreamCaptureProvider(manager, () => videoRef.current), side);
+        const still = new ImageCaptureProvider(manager);
+        await still.initialize();
+        if ((await still.getCapabilities()).supported) await captureWith(still, side);
+      }
     }
     setStreamRuns(runs);
     setProbes(probed);

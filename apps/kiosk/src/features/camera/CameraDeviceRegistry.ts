@@ -7,6 +7,16 @@ export function guessFacing(label: string): FacingMode | undefined {
 }
 
 /**
+ * Cameras not yet covered by a test run. facingMode only ever opens one camera
+ * per side, but some tablets expose more (the iPad mini lists "Front Ultra Wide
+ * Camera" and "Front Camera"), so the rest have to be opened by deviceId.
+ */
+export function untestedCameras(devices: CameraDeviceInfo[], testedIds: Iterable<string | undefined>): CameraDeviceInfo[] {
+  const tested = new Set(testedIds);
+  return devices.filter((d) => d.deviceId && !tested.has(d.deviceId));
+}
+
+/**
  * Lists cameras. Labels (and therefore the facing guess) are empty until the
  * visitor or administrator has granted camera permission.
  */

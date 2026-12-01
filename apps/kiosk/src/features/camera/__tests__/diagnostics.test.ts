@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deviceHint } from '../CameraCapabilities';
-import { guessFacing, listCameras } from '../CameraDeviceRegistry';
+import { guessFacing, listCameras, untestedCameras } from '../CameraDeviceRegistry';
 import {
   evaluateQuality,
   probeStreamResolutions,
@@ -17,6 +17,22 @@ const caps = (over: Partial<Record<'imagecapture' | 'stream' | 'native', boolean
   { method: 'stream', supported: over.stream ?? false, automated: true, nativeStill: false },
   { method: 'native', supported: over.native ?? false, automated: false, nativeStill: true },
 ];
+
+describe('untestedCameras', () => {
+  const ipadMini = [
+    { deviceId: 'B84A', label: 'Front Ultra Wide Camera', facing: 'user' as const },
+    { deviceId: 'F217', label: 'Back Camera', facing: 'environment' as const },
+    { deviceId: '32BD', label: 'Front Camera', facing: 'user' as const },
+  ];
+
+  it('returns the second front camera that facingMode never opened', () => {
+    expect(untestedCameras(ipadMini, ['B84A', 'F217']).map((d) => d.label)).toEqual(['Front Camera']);
+  });
+
+  it('skips devices without an id (labels hidden before permission)', () => {
+    expect(untestedCameras([{ deviceId: '', label: 'Camera 1' }], [undefined])).toEqual([]);
+  });
+});
 
 describe('stillSmallerThanStream', () => {
   it('flags the iPad mini case: a 1080×1920 still from a 2052×2736 stream', () => {
