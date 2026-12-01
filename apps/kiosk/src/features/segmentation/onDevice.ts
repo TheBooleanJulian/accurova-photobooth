@@ -1,0 +1,211 @@
+import type { Drawable } from '@accurova/image-engine';
+import { ApiError } from '../../services/api';
+
+/**
+ * Background removal on the tablet itself (MediaPipe selfie multiclass model),
+ * so no GPU server is needed. The model runs on a downscaled copy; its soft
+ * mask is then scaled up and applied to the full-resolution capture.
+ */
+
+const VERSION = '1.2.3'; // keep in step with @mediapipe/tasks-vision in package.json
+const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}/wasm`;
+const MODEL_URL =
+  'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
+
+/** Longest edge the model sees. Larger is slower and barely sharper (the model is 256 px). */
+const WORK_EDGE = 1024;
+
+type Segmenter = import('@mediapipe/tasks-vision').ImageSegmenter;
+const segmenters: Partial<Record<'IMAGE' | 'VIDEO', Promise<Segmenter>>> = {};
+
+/** Loads (once) and returns the segmenter. Call early to hide the download. */
+export function loadSegmenter(mode: 'IMAGE' | 'VIDEO' = 'IMAGE'): Promise<Segmenter> {
+  segmenters[mode] ??= (async () => {
+    const { FilesetResolver, ImageSegmenter } = await import('@mediapipe/tasks-vision');
+    const fileset = await FilesetResolver.forVisionTasks(WASM_URL);
+    const options = (delegate: 'GPU' | 'CPU') => ({
+      baseOptions: { modelAssetPath: MODEL_URL, delegate },
+      runningMode: mode,
+      outputCategoryMask: false,
+      outputConfidenceMasks: true,
+    });
+    try {
+      return await ImageSegmenter.createFromOptions(fileset, options('GPU'));
+    } catch {
+      return ImageSegmenter.createFromOptions(fileset, options('CPU'));
+    }
+  })();
+  const pending = segmenters[mode]!;
+  pending.catch(() => delete segmenters[mode]); // allow a retry after a failed download
+  return pending;
+}
+
+/** Soft edge: below `lo` is background, above `hi` is person, linear in between. */
+const edge = (p: number, lo = 0.35, hi = 0.65) => (p <= lo ? 0 : p >= hi ? 1 : (p - lo) / (hi - lo));
+
+/**
+ * Turns a person-probability map into an alpha canvas and the person's bounds.
+ * `personProbability(i)` returns 0..1 for pixel i of a w×h map.
+ */
+export function maskToAlpha(
+  w: number,
+  h: number,
+  personProbability: (i: number) => number,
+): { alpha: ImageData; box: [number, number, number, number] | null } {
+  const alpha = new ImageData(w, h);
+  let left = w, top = h, right = -1, bottom = -1;
+  let count = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const p = personProbability(i);
+      const a = edge(p);
+      alpha.data[i * 4 + 3] = Math.round(a * 255);
+      if (p > 0.5) {
+        count++;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    }
+  }
+  // Fewer than 1 % of pixels look like a person: nobody is in the picture.
+  if (count < w * h * 0.01) return { alpha, box: null };
+  return { alpha, box: [left, top, right + 1, bottom + 1] };
+}
+
+function canvas(width: number, height: number) {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  return c;
+}
+
+/** Person probability for pixel i: 1 minus the model's background confidence. */
+function personFrom(masks: import('@mediapipe/tasks-vision').MPMask[]) {
+  const background = masks[0]!.getAsFloat32Array();
+  return (i: number) => 1 - background[i]!;
+}
+
+export interface Cutout {
+  foreground: Drawable<CanvasImageSource>;
+  subjectBox: [number, number, number, number];
+}
+
+/** Removes the background from a capture. Rejects with a `no-subject` job failure when nobody is found. */
+export async function removeBackground(capture: Blob): Promise<Cutout> {
+  const segmenter = await loadSegmenter('IMAGE');
+  const bitmap = await createImageBitmap(capture);
+  const { width, height } = bitmap;
+  const scale = Math.min(1, WORK_EDGE / Math.max(width, height));
+  const w = Math.round(width * scale);
+  const h = Math.round(height * scale);
+
+  const small = canvas(w, h);
+  small.getContext('2d')!.drawImage(bitmap, 0, 0, w, h);
+  const result = segmenter.segment(small);
+  const masks = result.confidenceMasks;
+  if (!masks?.length) {
+    result.close();
+    throw new ApiError('job-failed', 'Segmentation returned no mask.', undefined, 'internal-error');
+  }
+  const { alpha, box } = maskToAlpha(masks[0]!.width, masks[0]!.height, personFrom(masks));
+  const maskW = masks[0]!.width;
+  const maskH = masks[0]!.height;
+  result.close();
+  if (!box) throw new ApiError('job-failed', 'Nobody was found in the photo.', undefined, 'no-subject');
+
+  const alphaCanvas = canvas(maskW, maskH);
+  alphaCanvas.getContext('2d')!.putImageData(alpha, 0, 0);
+
+  // Full-resolution cutout: the photo, kept only where the (smoothly upscaled) mask is opaque.
+  const out = canvas(width, height);
+  const ctx = out.getContext('2d')!;
+  ctx.drawImage(bitmap, 0, 0);
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(alphaCanvas, 0, 0, width, height);
+  ctx.globalCompositeOperation = 'source-over';
+  bitmap.close();
+
+  const sx = width / maskW;
+  const sy = height / maskH;
+  return {
+    foreground: { source: out, width, height },
+    subjectBox: [
+      Math.floor(box[0] * sx),
+      Math.floor(box[1] * sy),
+      Math.min(width, Math.ceil(box[2] * sx)),
+      Math.min(height, Math.ceil(box[3] * sy)),
+    ],
+  };
+}
+
+/**
+ * Live preview: segments one video frame and draws the person over `backdrop`
+ * into `target`. Returns false when it could not draw (model still loading).
+ */
+export async function drawLiveCutout(
+  video: HTMLVideoElement,
+  target: HTMLCanvasElement,
+  backdrop: CanvasImageSource | null,
+  work: { small: HTMLCanvasElement; alpha: HTMLCanvasElement },
+  timestamp: number,
+): Promise<boolean> {
+  if (video.readyState < 2 || !video.videoWidth) return false;
+  const segmenter = await loadSegmenter('VIDEO');
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  const scale = Math.min(1, 384 / Math.max(vw, vh));
+  const w = Math.round(vw * scale);
+  const h = Math.round(vh * scale);
+  if (work.small.width !== w || work.small.height !== h) {
+    work.small.width = w;
+    work.small.height = h;
+  }
+  work.small.getContext('2d')!.drawImage(video, 0, 0, w, h);
+  const result = segmenter.segmentForVideo(work.small, timestamp);
+  const masks = result.confidenceMasks;
+  if (!masks?.length) {
+    result.close();
+    return false;
+  }
+  const mw = masks[0]!.width;
+  const mh = masks[0]!.height;
+  const { alpha } = maskToAlpha(mw, mh, personFrom(masks));
+  result.close();
+  if (work.alpha.width !== mw || work.alpha.height !== mh) {
+    work.alpha.width = mw;
+    work.alpha.height = mh;
+  }
+  work.alpha.getContext('2d')!.putImageData(alpha, 0, 0);
+
+  if (target.width !== w * 2 || target.height !== h * 2) {
+    target.width = w * 2;
+    target.height = h * 2;
+  }
+  const ctx = target.getContext('2d')!;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.clearRect(0, 0, target.width, target.height);
+  // Person layer: the frame masked by the alpha map.
+  ctx.drawImage(video, 0, 0, target.width, target.height);
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(work.alpha, 0, 0, target.width, target.height);
+  // Backdrop behind the person.
+  ctx.globalCompositeOperation = 'destination-over';
+  if (backdrop) {
+    const bw = (backdrop as { width: number }).width;
+    const bh = (backdrop as { height: number }).height;
+    const cover = Math.max(target.width / bw, target.height / bh);
+    const dw = bw * cover;
+    const dh = bh * cover;
+    ctx.drawImage(backdrop, (target.width - dw) / 2, (target.height - dh) / 2, dw, dh);
+  } else {
+    ctx.fillStyle = '#F7F0E3';
+    ctx.fillRect(0, 0, target.width, target.height);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  return true;
+}
