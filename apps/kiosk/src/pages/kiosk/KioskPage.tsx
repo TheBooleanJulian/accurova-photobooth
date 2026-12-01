@@ -4,6 +4,7 @@ import { useParams } from 'react-router-dom';
 import { useStore, type StoreApi } from 'zustand';
 import { frameOutputSize } from '../../features/compositing/Compositor';
 import { addHistory } from '../../features/history/history';
+import { unlockSound } from '../../features/sound/sfx';
 import { FrameEngine, FrameError, type LoadedFrame } from '../../features/frames';
 import { createTranslate } from '../../features/i18n/strings';
 import { IdleTimer, watchActivity } from '../../features/kiosk/IdleTimer';
@@ -161,6 +162,8 @@ function Kiosk({ template, frames, store }: Booth) {
       style={themeStyle(template)}
       className="h-full w-full touch-manipulation overflow-hidden select-none"
       onContextMenu={(event) => event.preventDefault()}
+      // Safari only plays audio after a tap; every tap unlocks it (cheap when already running).
+      onPointerDown={unlockSound}
     >
       {session.stage === 'welcome' && <WelcomeStage ctx={ctx} onLocale={(locale) => send({ type: 'SET_LOCALE', locale })} />}
       {session.stage === 'instructions' && <InstructionsStage ctx={ctx} />}

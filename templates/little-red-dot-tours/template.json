@@ -41,12 +41,12 @@
   "backgrounds": [
     {
       "id": "marina-bay-sands",
-      "name": "Marina Bay Sands",
+      "name": "Marina Bay skyline",
       "category": "landmark",
       "description": "Skyline view across the bay.",
-      "image": "backgrounds/marina-bay-sands-placeholder.svg",
-      "thumbnail": "backgrounds/marina-bay-sands-placeholder.svg",
-      "aspectRatio": "9:16",
+      "image": "backgrounds/marina-bay-sands.jpg",
+      "thumbnail": "backgrounds/marina-bay-sands-thumb.jpg",
+      "aspectRatio": "3:4",
       "composition": {
         "subjectAnchorX": 0.5,
         "subjectAnchorY": 0.88,
@@ -55,16 +55,17 @@
       },
       "displayOrder": 1,
       "enabled": true,
-      "placeholder": true
+      "placeholder": true,
+      "licence": "Public domain, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Singapore_Skyline_at_Night_with_Blue_Sky.JPG"
     },
     {
       "id": "gardens-by-the-bay",
       "name": "Gardens by the Bay",
       "category": "landmark",
       "description": "Supertree Grove.",
-      "image": "backgrounds/gardens-by-the-bay-placeholder.svg",
-      "thumbnail": "backgrounds/gardens-by-the-bay-placeholder.svg",
-      "aspectRatio": "9:16",
+      "image": "backgrounds/gardens-by-the-bay.jpg",
+      "thumbnail": "backgrounds/gardens-by-the-bay-thumb.jpg",
+      "aspectRatio": "3:4",
       "composition": {
         "subjectAnchorX": 0.5,
         "subjectAnchorY": 0.88,
@@ -73,16 +74,17 @@
       },
       "displayOrder": 2,
       "enabled": true,
-      "placeholder": true
+      "placeholder": true,
+      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:20190819_Gardens_by_the_Bay_Supertree_Grove-5.jpg"
     },
     {
       "id": "merlion-marina-bay",
-      "name": "Merlion / Marina Bay",
+      "name": "Merlion Park",
       "category": "landmark",
       "description": "Merlion Park waterfront.",
-      "image": "backgrounds/merlion-marina-bay-placeholder.svg",
-      "thumbnail": "backgrounds/merlion-marina-bay-placeholder.svg",
-      "aspectRatio": "9:16",
+      "image": "backgrounds/merlion-marina-bay.jpg",
+      "thumbnail": "backgrounds/merlion-marina-bay-thumb.jpg",
+      "aspectRatio": "3:4",
       "composition": {
         "subjectAnchorX": 0.42,
         "subjectAnchorY": 0.88,
@@ -91,16 +93,17 @@
       },
       "displayOrder": 3,
       "enabled": true,
-      "placeholder": true
+      "placeholder": true,
+      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Merlion_Singapore_2018.tif"
     },
     {
       "id": "peranakan-shophouses",
-      "name": "Peranakan shophouse street",
+      "name": "Kampong Glam (Sultan Mosque)",
       "category": "heritage",
       "description": "Pastel shophouse terrace.",
-      "image": "backgrounds/peranakan-shophouses-placeholder.svg",
-      "thumbnail": "backgrounds/peranakan-shophouses-placeholder.svg",
-      "aspectRatio": "9:16",
+      "image": "backgrounds/peranakan-shophouses.jpg",
+      "thumbnail": "backgrounds/peranakan-shophouses-thumb.jpg",
+      "aspectRatio": "3:4",
       "composition": {
         "subjectAnchorX": 0.5,
         "subjectAnchorY": 0.9,
@@ -109,16 +112,17 @@
       },
       "displayOrder": 4,
       "enabled": true,
-      "placeholder": true
+      "placeholder": true,
+      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Masjid_Sultan_Singapore.JPG"
     },
     {
       "id": "chinatown-heritage",
       "name": "Chinatown heritage street",
       "category": "heritage",
       "description": "Lantern-lined heritage street.",
-      "image": "backgrounds/chinatown-heritage-placeholder.svg",
-      "thumbnail": "backgrounds/chinatown-heritage-placeholder.svg",
-      "aspectRatio": "9:16",
+      "image": "backgrounds/chinatown-heritage.jpg",
+      "thumbnail": "backgrounds/chinatown-heritage-thumb.jpg",
+      "aspectRatio": "3:4",
       "composition": {
         "subjectAnchorX": 0.5,
         "subjectAnchorY": 0.9,
@@ -127,16 +131,17 @@
       },
       "displayOrder": 5,
       "enabled": true,
-      "placeholder": true
+      "placeholder": true,
+      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Trengganu_Street_and_Ba_Dao_Guan_restaurant,_Chinatown,_Singapore_-_20130329.jpg"
     },
     {
       "id": "heritage-architecture",
-      "name": "Singapore heritage architecture",
+      "name": "The Fullerton heritage building",
       "category": "heritage",
       "description": "Colonial-era civic architecture.",
-      "image": "backgrounds/heritage-architecture-placeholder.svg",
-      "thumbnail": "backgrounds/heritage-architecture-placeholder.svg",
-      "aspectRatio": "9:16",
+      "image": "backgrounds/heritage-architecture.jpg",
+      "thumbnail": "backgrounds/heritage-architecture-thumb.jpg",
+      "aspectRatio": "3:4",
       "composition": {
         "subjectAnchorX": 0.5,
         "subjectAnchorY": 0.89,
@@ -145,7 +150,8 @@
       },
       "displayOrder": 6,
       "enabled": true,
-      "placeholder": true
+      "placeholder": true,
+      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:20190819_The_Fullerton_Hotel_Singapore-1.jpg"
     }
   ],
   "frames": [

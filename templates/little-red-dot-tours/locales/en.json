@@ -60,5 +60,14 @@
   "history.empty": "No recent photos yet.",
   "history.close": "Close",
   "history.back": "All photos",
-  "history.scan": "Scan to download"
+  "history.scan": "Scan to download",
+  "background.name.marina-bay-sands": "Marina Bay skyline",
+  "background.name.gardens-by-the-bay": "Gardens by the Bay",
+  "background.name.merlion-marina-bay": "Merlion Park",
+  "background.name.peranakan-shophouses": "Kampong Glam (Sultan Mosque)",
+  "background.name.chinatown-heritage": "Chinatown heritage street",
+  "background.name.heritage-architecture": "The Fullerton heritage building",
+  "frame.name.lrdt-strip-frame": "Photo strip",
+  "frame.name.lrdt-standard-frame": "Classic frame",
+  "download.credit": "Photography by Accurova"
 }

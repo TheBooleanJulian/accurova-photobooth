@@ -60,5 +60,14 @@
   "history.empty": "暂无照片。",
   "history.close": "关闭",
   "history.back": "全部照片",
-  "history.scan": "扫码下载"
+  "history.scan": "扫码下载",
+  "background.name.marina-bay-sands": "滨海湾天际线",
+  "background.name.gardens-by-the-bay": "滨海湾花园",
+  "background.name.merlion-marina-bay": "鱼尾狮公园",
+  "background.name.peranakan-shophouses": "甘榜格南（苏丹回教堂）",
+  "background.name.chinatown-heritage": "牛车水老街",
+  "background.name.heritage-architecture": "浮尔顿历史建筑",
+  "frame.name.lrdt-strip-frame": "照片条",
+  "frame.name.lrdt-standard-frame": "经典相框",
+  "download.credit": "摄影：Accurova"
 }

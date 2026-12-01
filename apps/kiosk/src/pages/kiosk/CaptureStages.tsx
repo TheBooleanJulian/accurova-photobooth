@@ -16,6 +16,7 @@ import { resolveBackground } from '../../features/backgrounds/BackgroundLibrary'
 import { renderFinalImage } from '../../features/compositing/Compositor';
 import { loadHistory } from '../../features/history/history';
 import { ON_DEVICE, cutout, drawLiveCutout, loadSegmenter } from '../../features/segmentation/onDevice';
+import { playShutter, playTick } from '../../features/sound/sfx';
 import { HistoryPanel } from './HistoryPanel';
 import { KioskButton, PositioningGuide, Screen, Spinner, Title, type KioskContext } from './ui';
 
@@ -90,6 +91,7 @@ export function FrameStage({ ctx }: { ctx: KioskContext }) {
         {frames.map((frame) => {
           const selected = frame.config.id === session.frameId;
           const shots = frame.windows.length;
+          const label = t(`frame.name.${frame.config.id}`) || frame.config.name;
           return (
             <button
               key={frame.config.id}
@@ -102,12 +104,12 @@ export function FrameStage({ ctx }: { ctx: KioskContext }) {
             >
               <img
                 src={assetUrl(frame.config.asset)}
-                alt={frame.config.name}
+                alt={label}
                 className="min-h-0 flex-1 rounded-lg object-contain shadow-lg"
                 style={{ background: 'repeating-conic-gradient(#0001 0 25%, #0000 0 50%) 0 0 / 24px 24px' }}
               />
               <span className="text-xl font-medium">
-                {shots === 1 ? t('frame.shot') : t('frame.shots', { n: shots })}
+                {label} · {shots === 1 ? t('frame.shot') : t('frame.shots', { n: shots })}
               </span>
             </button>
           );
@@ -306,9 +308,11 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
   useEffect(() => {
     if (phase !== 'countdown') return;
     if (count <= 0) {
+      playShutter();
       void capture();
       return;
     }
+    playTick(count === 1);
     const timer = setTimeout(() => setCount((value) => value - 1), 1000);
     return () => clearTimeout(timer);
   }, [phase, count, capture]);
