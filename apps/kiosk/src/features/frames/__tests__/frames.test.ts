@@ -270,11 +270,13 @@ describe('renderFinalImage', () => {
       report: {} as never,
     }));
     const background = template.backgrounds[3]!;
+    // The single-window 9:16 frame (the shipped default is now the photo strip).
+    const single = { ...template, output: { ...template.output, aspectRatio: '9:16', longestEdge: 1920 } };
     await renderFinalImage(
-      { template, background, frame: loaded, foreground: drawable('FG', 1500, 2000), subjectBox: [1, 2, 3, 4] },
+      { template: single, background, frame: loaded, foreground: drawable('FG', 1500, 2000), subjectBox: [1, 2, 3, 4] },
       { assetUrl: (p) => `/t/${p}`, loadBackground: async (url) => drawable(url), compose },
     );
-    expect(templateOutputSize(template)).toEqual(output);
+    expect(templateOutputSize(single)).toEqual(output);
     const [input, options] = compose.mock.calls[0]!;
     expect(input).toMatchObject({
       output,
@@ -287,5 +289,34 @@ describe('renderFinalImage', () => {
     expect(input.frame.source).toBe('FRAME');
     expect(input.sponsors).toHaveLength(2);
     expect(options).toEqual({ jpegQuality: 0.93 });
+    expect(input.shots).toBeUndefined();
+  });
+
+  it('gives each window of a photo strip its own shot, repeating the last when short', async () => {
+    const loaded = await engine().load(frame, output);
+    const strip = { ...loaded, windows: [loaded.window, { ...loaded.window, y: 1000 }, { ...loaded.window, y: 1500 }] };
+    const compose = vi.fn<typeof composeFinal>(async () => ({ blob: new Blob(), width: 1, height: 1, report: {} as never }));
+    const first = drawable('A', 10, 10);
+    const second = drawable('B', 10, 10);
+    await renderFinalImage(
+      {
+        template,
+        background: template.backgrounds[0]!,
+        frame: strip,
+        foreground: first,
+        subjectBox: [0, 0, 1, 1],
+        shots: [
+          { foreground: first, subjectBox: [0, 0, 1, 1] },
+          { foreground: second, subjectBox: [0, 0, 2, 2] },
+        ],
+      },
+      { assetUrl: (p) => p, loadBackground: async (url) => drawable(url), compose },
+    );
+    const shots = compose.mock.calls[0]![0].shots!;
+    expect(shots.map((s) => [s.window.y, s.foreground])).toEqual([
+      [loaded.window.y, first],
+      [1000, second],
+      [1500, second],
+    ]);
   });
 });

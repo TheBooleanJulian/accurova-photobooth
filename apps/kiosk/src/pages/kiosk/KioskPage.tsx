@@ -34,7 +34,11 @@ function useBooth(templateId: string) {
       const engine = new FrameEngine((path) => templateRegistry.assetUrl(template.id, path));
       // Validate the frame now, so broken artwork is caught before anyone queues up.
       const frame = await new FrameRegistry(template, engine, templateOutputSize(template)).activate();
-      const store = createSessionStore({ templateId: template.id, defaultLocale: template.defaultLocale });
+      const store = createSessionStore({
+        templateId: template.id,
+        defaultLocale: template.defaultLocale,
+        shotCount: frame.windows.length,
+      });
       await store.getState().hydrate();
       if (!cancelled) setBooth({ template, frame, store });
     })().catch((error: Error) => {
@@ -78,6 +82,7 @@ export function KioskPage() {
 function Kiosk({ template, frame, store }: Booth) {
   const session = useStore(store, (state) => state.session);
   const captureImage = useStore(store, (state) => state.captureImage);
+  const shotImages = useStore(store, (state) => state.shotImages);
   const [strings, setStrings] = useState<LocaleStrings>({});
   const [finalImage, setFinalImage] = useState<Blob | null>(null);
   const rootRef = useRef<HTMLElement>(null);
@@ -144,7 +149,9 @@ function Kiosk({ template, frame, store }: Booth) {
       {session.stage === 'camera' && <CameraStage ctx={ctx} />}
       {session.stage === 'review' && <ReviewStage ctx={ctx} image={captureImage} />}
       {session.stage === 'background' && <BackgroundStage ctx={ctx} />}
-      {session.stage === 'processing' && <ProcessingStage ctx={ctx} capture={captureImage} onFinal={setFinalImage} />}
+      {session.stage === 'processing' && (
+        <ProcessingStage ctx={ctx} capture={shotImages[0] ?? null} captures={shotImages} onFinal={setFinalImage} />
+      )}
       {session.stage === 'result' && <ResultStage ctx={ctx} finalImage={finalImage} />}
       {session.stage === 'complete' && <CompleteStage ctx={ctx} />}
     </main>

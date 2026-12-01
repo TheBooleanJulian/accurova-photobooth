@@ -48,6 +48,8 @@ jobs:
         run: npm run build
         env:
           VITE_API_BASE_URL: http://localhost:8000
+          # The fake camera shows no person, so use the API's mock segmenter, not the on-device model.
+          VITE_SEGMENTATION: server
       - name: Start the API and the kiosk
         run: |
           cd services/api

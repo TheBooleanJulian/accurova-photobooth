@@ -7,6 +7,12 @@ import { ApiError } from '../../services/api';
  * mask is then scaled up and applied to the full-resolution capture.
  */
 
+/**
+ * On by default. A build with VITE_SEGMENTATION=server uses the API's segmenter
+ * instead (CI does, because its fake camera shows no person).
+ */
+export const ON_DEVICE = import.meta.env.VITE_SEGMENTATION !== 'server';
+
 const VERSION = '1.2.3'; // keep in step with @mediapipe/tasks-vision in package.json
 const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}/wasm`;
 const MODEL_URL =
@@ -153,6 +159,7 @@ export async function drawLiveCutout(
   backdrop: CanvasImageSource | null,
   work: { small: HTMLCanvasElement; alpha: HTMLCanvasElement },
   timestamp: number,
+  mirror = false,
 ): Promise<boolean> {
   if (video.readyState < 2 || !video.videoWidth) return false;
   const segmenter = await loadSegmenter('VIDEO');
@@ -189,11 +196,17 @@ export async function drawLiveCutout(
   const ctx = target.getContext('2d')!;
   ctx.globalCompositeOperation = 'source-over';
   ctx.clearRect(0, 0, target.width, target.height);
-  // Person layer: the frame masked by the alpha map.
+  // Person layer: the frame masked by the alpha map (mirrored like a selfie view when asked).
+  ctx.save();
+  if (mirror) {
+    ctx.translate(target.width, 0);
+    ctx.scale(-1, 1);
+  }
   ctx.drawImage(video, 0, 0, target.width, target.height);
   ctx.globalCompositeOperation = 'destination-in';
   ctx.drawImage(work.alpha, 0, 0, target.width, target.height);
-  // Backdrop behind the person.
+  ctx.restore();
+  // Backdrop behind the person, never mirrored.
   ctx.globalCompositeOperation = 'destination-over';
   if (backdrop) {
     const bw = (backdrop as { width: number }).width;

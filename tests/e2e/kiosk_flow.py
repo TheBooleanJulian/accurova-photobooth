@@ -51,28 +51,36 @@ def main() -> int:
 
         start.click()
         page.get_by_role("button", name="I'm ready").click()
+
+        # Choose a backdrop first (the camera previews it), then survive a Safari-style reload.
+        choice = page.get_by_role("button", name="Peranakan shophouse street")
+        choice.click()
+        page.reload()
+        expect(choice).to_have_attribute("aria-pressed", "true", timeout=15_000)
+        shot("2-background")
+        page.get_by_role("button", name="Continue").click()
+
         take = page.get_by_role("button", name="Take photo")
         expect(take).to_be_enabled(timeout=15_000)
-        shot("2-camera")
+        expect(page.get_by_text("Photo 1 of 2")).to_be_visible()
+        shot("3-camera")
 
-        # Capture, retake, capture again.
+        # Shot 1: capture, retake, capture again.
         take.click()
         expect(page.get_by_text("Happy with this photo?")).to_be_visible(timeout=15_000)
         page.get_by_role("button", name="Retake").click()
         expect(take).to_be_enabled(timeout=15_000)
         take.click()
         expect(page.get_by_text("Happy with this photo?")).to_be_visible(timeout=15_000)
-        shot("3-review")
+        shot("4-review")
         page.get_by_role("button", name="Use this photo").click()
 
-        # Choose a backdrop, then survive a Safari-style reload.
-        choice = page.get_by_role("button", name="Peranakan shophouse street")
-        choice.click()
-        page.reload()
-        expect(choice).to_have_attribute("aria-pressed", "true", timeout=15_000)
-        shot("4-background")
-
-        page.get_by_role("button", name="Continue").click()
+        # Shot 2 of the photo strip.
+        expect(page.get_by_text("Photo 2 of 2")).to_be_visible(timeout=15_000)
+        expect(take).to_be_enabled(timeout=15_000)
+        take.click()
+        expect(page.get_by_text("Happy with this photo?")).to_be_visible(timeout=15_000)
+        page.get_by_role("button", name="Use this photo").click()
         started = time.time()
         expect(page.get_by_text("Scan to download")).to_be_visible(timeout=60_000)
         print(f"processing took {time.time() - started:.1f}s")

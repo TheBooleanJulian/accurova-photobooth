@@ -26,6 +26,8 @@ export interface PipelineInput {
   frame: LoadedFrame;
   /** The original capture, sent to the server untouched. */
   capture: Blob;
+  /** Every shot of a photo strip, in window order (on-device processing only). */
+  captures?: Blob[];
   /** Reuse a server session from before a reload, if there is one. */
   sessionId?: string | null;
   signal?: AbortSignal;
@@ -150,7 +152,11 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
       }
       const sessionId: string = id;
       enter('segment');
-      const cut = await deps.segmentLocally(input.capture);
+      const cuts = [];
+      for (const shot of input.captures?.length ? input.captures : [input.capture]) {
+        cuts.push(await deps.segmentLocally(shot)); // one at a time: tablets have little memory
+      }
+      const cut = cuts[0]!;
       enter('compose');
       const final = await deps.render({
         template: input.template,
@@ -158,6 +164,7 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
         frame: input.frame,
         foreground: cut.foreground,
         subjectBox: cut.subjectBox,
+        shots: cuts.length > 1 ? cuts : undefined,
       });
       enter('deliver');
       const delivery = await retrying(() => deps.api.uploadResult(sessionId, final.blob));
