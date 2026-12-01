@@ -223,7 +223,7 @@
       "sponsorSlots": [
         {
           "id": "lrdt-logo",
-          "position": "top-center",
+          "position": "bottom-center",
           "asset": "branding/lrdt-logo.svg",
           "enabled": true,
           "box": {
