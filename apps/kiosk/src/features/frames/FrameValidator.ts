@@ -110,7 +110,9 @@ export function validateFrameGeometry(frame: FrameConfig, artwork: Size): Valida
     );
   }
   const inside = (box: Rect) => box.x + box.width <= 1.0001 && box.y + box.height <= 1.0001;
-  if (!inside(frame.photoWindow)) errors.push('The photo window extends outside the frame.');
+  for (const window of frame.photoWindows ?? [frame.photoWindow]) {
+    if (!inside(window)) errors.push('A photo window extends outside the frame.');
+  }
   for (const slot of frame.sponsorSlots) {
     if (!inside(slot.box)) errors.push(`Sponsor slot "${slot.id}" extends outside the frame.`);
   }

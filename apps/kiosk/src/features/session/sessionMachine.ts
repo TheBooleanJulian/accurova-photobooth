@@ -5,7 +5,9 @@ import type { CaptureRecord, SessionStage } from '@accurova/shared-types';
  * screens send events, this decides the next state. Invalid events are
  * ignored, so a double tap or a late callback can never skip a step.
  *
- *   welcome → instructions → camera ⇄ review → background → processing → result → complete
+ *   welcome → instructions → background → (camera ⇄ review) × shotCount → processing → result → complete
+ *
+ * The backdrop is chosen before the camera so the camera can preview the visitor on it.
  */
 
 export type SessionErrorCode =
@@ -31,8 +33,12 @@ export interface SessionState {
   locale: string;
   /** When the visitor pressed start (epoch ms). Used to expire stale sessions after a reload. */
   startedAt: number | null;
-  /** Facts about the confirmed capture. The image itself is stored separately. */
+  /** Facts about the capture under review. The image itself is stored separately. */
   capture: CaptureRecord | null;
+  /** How many photos this session takes (one per frame window). */
+  shotCount: number;
+  /** Confirmed shots so far, in window order. Images are stored separately. */
+  shots: CaptureRecord[];
   retakes: number;
   backgroundId: string | null;
   /** Server-side ids, kept so a reload can resume the same idempotent job. */
@@ -60,13 +66,15 @@ export type SessionEvent =
   | { type: 'DONE' }
   | { type: 'RESET' };
 
-export function initialSession(templateId: string, locale: string): SessionState {
+export function initialSession(templateId: string, locale: string, shotCount = 1): SessionState {
   return {
     stage: 'welcome',
     templateId,
     locale,
     startedAt: null,
     capture: null,
+    shotCount,
+    shots: [],
     retakes: 0,
     backgroundId: null,
     sessionId: null,
@@ -76,17 +84,18 @@ export function initialSession(templateId: string, locale: string): SessionState
   };
 }
 
-/** Clears everything derived from a photograph, keeping the server session for reuse. */
+/** Clears every photograph and what was derived from it, keeping the server session for reuse. */
 const discardPhoto = (state: SessionState): SessionState => ({
   ...state,
   capture: null,
+  shots: [],
   jobId: null,
   delivery: null,
   error: null,
 });
 
 export function transition(state: SessionState, event: SessionEvent): SessionState {
-  if (event.type === 'RESET') return initialSession(state.templateId, state.locale);
+  if (event.type === 'RESET') return initialSession(state.templateId, state.locale, state.shotCount);
 
   switch (state.stage) {
     case 'welcome':
@@ -95,7 +104,7 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
       return state;
 
     case 'instructions':
-      if (event.type === 'READY') return { ...state, stage: 'camera' };
+      if (event.type === 'READY') return { ...state, stage: 'background' };
       if (event.type === 'BACK') return { ...state, stage: 'welcome', startedAt: null };
       return state;
 
@@ -103,18 +112,23 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
       if (event.type === 'CAPTURED') return { ...state, stage: 'review', capture: event.capture, error: null };
       if (event.type === 'FAILED') return { ...state, error: event.error };
       if (event.type === 'RETRY') return { ...state, error: null };
-      if (event.type === 'BACK') return { ...state, stage: 'instructions', error: null };
+      if (event.type === 'BACK') return { ...discardPhoto(state), stage: 'background' };
       return state;
 
     case 'review':
-      if (event.type === 'RETAKE') return { ...discardPhoto(state), stage: 'camera', retakes: state.retakes + 1 };
-      if (event.type === 'CONFIRM_PHOTO' && state.capture) return { ...state, stage: 'background' };
+      // A retake replaces only the shot under review; earlier confirmed shots stay.
+      if (event.type === 'RETAKE') return { ...state, capture: null, error: null, stage: 'camera', retakes: state.retakes + 1 };
+      if (event.type === 'CONFIRM_PHOTO' && state.capture) {
+        const shots = [...state.shots, state.capture];
+        const done = shots.length >= state.shotCount;
+        return { ...state, shots, capture: null, stage: done ? 'processing' : 'camera', error: null };
+      }
       return state;
 
     case 'background':
       if (event.type === 'SELECT_BACKGROUND') return { ...state, backgroundId: event.backgroundId };
-      if (event.type === 'CONFIRM_BACKGROUND' && state.backgroundId) return { ...state, stage: 'processing', error: null };
-      if (event.type === 'BACK') return { ...state, stage: 'review' };
+      if (event.type === 'CONFIRM_BACKGROUND' && state.backgroundId) return { ...state, stage: 'camera', error: null };
+      if (event.type === 'BACK') return { ...state, stage: 'instructions' };
       return state;
 
     case 'processing':
@@ -129,7 +143,7 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
       if (event.type === 'RETAKE' && state.error) {
         return { ...discardPhoto(state), stage: 'camera', retakes: state.retakes + 1 };
       }
-      if (event.type === 'BACK' && state.error) return { ...state, stage: 'background', error: null };
+      if (event.type === 'BACK' && state.error) return { ...discardPhoto(state), stage: 'background' };
       return state;
 
     case 'result':
@@ -168,8 +182,10 @@ export function resumeSession(saved: SessionState, context: ResumeContext): Sess
   }
   if (saved.stage === 'instructions' || saved.stage === 'camera') return { ...saved, error: null };
 
-  // review, background, processing all need the photograph.
-  if (!saved.capture || !context.hasCaptureImage) {
+  if (saved.stage === 'background') return { ...discardPhoto(saved), error: null };
+  // review and processing need their photographs.
+  const needsImages = saved.stage === 'review' ? saved.capture !== null : saved.shots.length > 0;
+  if (!needsImages || !context.hasCaptureImage) {
     return { ...discardPhoto(saved), stage: 'camera' };
   }
   // A processing stage restarts its pipeline; the server job is idempotent.

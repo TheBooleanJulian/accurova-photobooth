@@ -3,7 +3,7 @@ import { resolveBackground, selectableBackgrounds } from '../../features/backgro
 import { renderFinalImage } from '../../features/compositing/Compositor';
 import { deliveryLink, deliveryQrSvg } from '../../features/delivery/qr';
 import { PipelineError, runPipeline, type PipelineStep } from '../../features/processing/pipeline';
-import { removeBackground } from '../../features/segmentation/onDevice';
+import { ON_DEVICE, removeBackground } from '../../features/segmentation/onDevice';
 import { ApiError, api } from '../../services/api';
 import { KioskButton, Screen, Spinner, Title, type KioskContext } from './ui';
 
@@ -62,10 +62,12 @@ export function BackgroundStage({ ctx }: { ctx: KioskContext }) {
 interface ProcessingProps {
   ctx: KioskContext;
   capture: Blob | null;
+  /** Every confirmed shot, in window order. */
+  captures?: Blob[];
   onFinal: (image: Blob) => void;
 }
 
-export function ProcessingStage({ ctx, capture, onFinal }: ProcessingProps) {
+export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingProps) {
   const { template, frame, t, session, send, assetUrl } = ctx;
   const [step, setStep] = useState<PipelineStep>('session');
   const failed = session.error !== null;
@@ -86,6 +88,7 @@ export function ProcessingStage({ ctx, capture, onFinal }: ProcessingProps) {
         background: resolveBackground(template, session.backgroundId),
         frame,
         capture,
+        captures,
         sessionId: sessionIdRef.current,
         signal: controller.signal,
         onProgress: setStep,
@@ -99,7 +102,7 @@ export function ProcessingStage({ ctx, capture, onFinal }: ProcessingProps) {
           return { source: bitmap, width: bitmap.width, height: bitmap.height };
         },
         render: (request) => renderFinalImage(request, { assetUrl }),
-        segmentLocally: removeBackground,
+        segmentLocally: ON_DEVICE ? removeBackground : undefined,
       },
     )
       .then((result) => {
@@ -117,7 +120,7 @@ export function ProcessingStage({ ctx, capture, onFinal }: ProcessingProps) {
       });
     return () => controller.abort();
     // The pipeline restarts only when a failure is cleared (RETRY) or its inputs change.
-  }, [failed, capture, template, frame, session.backgroundId, send, assetUrl, onFinal]);
+  }, [failed, capture, captures, template, frame, session.backgroundId, send, assetUrl, onFinal]);
 
   if (session.error) {
     const { code, retryable, retake } = session.error;

@@ -31,6 +31,7 @@
   "camera.take": "拍照",
   "camera.starting": "正在启动相机…",
   "camera.retry": "重试",
+  "camera.shot": "第 {n} 张，共 {total} 张",
   "background.back": "返回",
   "processing.session": "正在准备…",
   "processing.upload": "正在上传您的照片…",

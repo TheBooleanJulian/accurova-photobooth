@@ -140,11 +140,47 @@
         }
       ],
       "placeholder": true
+    },
+    {
+      "id": "lrdt-strip-frame",
+      "name": "Little Red Dot Tours photo strip (2 shots)",
+      "version": "1.0.0",
+      "asset": "frames/lrdt-strip-frame.png",
+      "format": "png",
+      "targetAspectRatio": "1:3",
+      "photoWindow": { "x": 0.0456, "y": 0.1773, "width": 0.9075, "height": 0.2767 },
+      "photoWindows": [
+        { "x": 0.0456, "y": 0.1773, "width": 0.9075, "height": 0.2767 },
+        { "x": 0.0456, "y": 0.494, "width": 0.9075, "height": 0.2767 }
+      ],
+      "windowComposition": { "subjectAnchorX": 0.5, "subjectAnchorY": 0.99, "subjectScale": 0.94 },
+      "branding": {
+        "brandName": "Little Red Dot Tours",
+        "showBrandLogo": true,
+        "showSponsors": true
+      },
+      "sponsorSlots": [
+        {
+          "id": "lrdt-logo",
+          "position": "top-center",
+          "asset": "branding/lrdt-logo.svg",
+          "enabled": true,
+          "box": { "x": 0.2, "y": 0.0806, "width": 0.6, "height": 0.0506 }
+        },
+        {
+          "id": "sponsor-accurova-placeholder",
+          "position": "bottom-center",
+          "asset": "sponsors/accurova-placeholder.png",
+          "enabled": true,
+          "box": { "x": 0.12, "y": 0.9415, "width": 0.76, "height": 0.042 }
+        }
+      ]
     }
   ],
-  "defaultFrameId": "lrdt-standard-frame",
+  "defaultFrameId": "lrdt-strip-frame",
   "output": {
-    "aspectRatio": "9:16",
+    "aspectRatio": "1:3",
+    "longestEdge": 2172,
     "jpegQuality": 0.93
   },
   "delivery": {
