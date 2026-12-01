@@ -48,5 +48,17 @@
   "action.retake": "Retake photo",
   "action.startOver": "Start over",
   "result.done": "Done",
-  "complete.note": "Enjoy your photo. This screen will reset in a moment."
+  "complete.note": "Enjoy your photo. This screen will reset in a moment.",
+  "frame.title": "Choose your photo frame",
+  "frame.confirm": "Continue",
+  "frame.back": "Back",
+  "frame.shots": "{n} photos",
+  "frame.shot": "1 photo",
+  "review.preparing": "Preparing your photo…",
+  "history.open": "Recent photos",
+  "history.title": "Recent photos",
+  "history.empty": "No recent photos yet.",
+  "history.close": "Close",
+  "history.back": "All photos",
+  "history.scan": "Scan to download"
 }

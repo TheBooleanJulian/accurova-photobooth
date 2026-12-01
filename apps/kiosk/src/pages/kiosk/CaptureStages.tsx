@@ -13,14 +13,20 @@ import {
 } from '../../features/camera';
 import { LOCALE_NAMES } from '../../features/i18n/strings';
 import { resolveBackground } from '../../features/backgrounds/BackgroundLibrary';
-import { ON_DEVICE, drawLiveCutout, loadSegmenter } from '../../features/segmentation/onDevice';
-import { KioskButton, PositioningGuide, Screen, Title, type KioskContext } from './ui';
+import { renderFinalImage } from '../../features/compositing/Compositor';
+import { loadHistory } from '../../features/history/history';
+import { ON_DEVICE, cutout, drawLiveCutout, loadSegmenter } from '../../features/segmentation/onDevice';
+import { HistoryPanel } from './HistoryPanel';
+import { KioskButton, PositioningGuide, Screen, Spinner, Title, type KioskContext } from './ui';
 
 /** Formats the API accepts as an original capture. Anything else falls back to a stream frame. */
 const UPLOADABLE = new Set(['image/jpeg', 'image/png']);
 
 export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (locale: string) => void }) {
   const { template, t, session, send, assetUrl } = ctx;
+  const [showHistory, setShowHistory] = useState(false);
+  const closeHistory = useCallback(() => setShowHistory(false), []);
+  const hasHistory = loadHistory(template.id).length > 0;
   // Fetch the background-removal model while the visitor is still on the welcome screen.
   useEffect(() => {
     if (!ON_DEVICE) return;
@@ -53,7 +59,68 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
         </KioskButton>
       </div>
 
-      <p className="max-w-2xl text-base leading-relaxed opacity-70">{t('welcome.privacy')}</p>
+      <div className="flex flex-col items-center gap-4">
+        {hasHistory && (
+          <KioskButton variant="quiet" onClick={() => setShowHistory(true)} className="min-h-14 text-xl">
+            {t('history.open')}
+          </KioskButton>
+        )}
+        <p className="max-w-2xl text-base leading-relaxed opacity-70">{t('welcome.privacy')}</p>
+      </div>
+      {showHistory && <HistoryPanel ctx={ctx} onClose={closeHistory} />}
+    </Screen>
+  );
+}
+
+/** The visitor picks a frame first; it decides how many photos they take and what the camera previews. */
+export function FrameStage({ ctx }: { ctx: KioskContext }) {
+  const { frames, t, session, send, assetUrl } = ctx;
+
+  // Nothing chosen yet: start on the default (listed first).
+  useEffect(() => {
+    if (!frames.some((f) => f.config.id === session.frameId) && frames[0]) {
+      send({ type: 'SELECT_FRAME', frameId: frames[0].config.id, shotCount: frames[0].windows.length });
+    }
+  }, [frames, session.frameId, send]);
+
+  return (
+    <Screen className="justify-between gap-6">
+      <Title>{t('frame.title')}</Title>
+      <div className="flex min-h-0 w-full flex-1 items-center justify-center gap-10 p-2">
+        {frames.map((frame) => {
+          const selected = frame.config.id === session.frameId;
+          const shots = frame.windows.length;
+          return (
+            <button
+              key={frame.config.id}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => send({ type: 'SELECT_FRAME', frameId: frame.config.id, shotCount: shots })}
+              className={`flex h-full max-w-[45%] flex-col items-center gap-3 rounded-2xl p-3 transition-transform active:scale-[0.98] ${
+                selected ? 'bg-[var(--k-surface)] ring-[6px] ring-[var(--k-primary)]' : 'opacity-75'
+              }`}
+            >
+              <img
+                src={assetUrl(frame.config.asset)}
+                alt={frame.config.name}
+                className="min-h-0 flex-1 rounded-lg object-contain shadow-lg"
+                style={{ background: 'repeating-conic-gradient(#0001 0 25%, #0000 0 50%) 0 0 / 24px 24px' }}
+              />
+              <span className="text-xl font-medium">
+                {shots === 1 ? t('frame.shot') : t('frame.shots', { n: shots })}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap justify-center gap-5">
+        <KioskButton variant="secondary" onClick={() => send({ type: 'BACK' })}>
+          {t('frame.back')}
+        </KioskButton>
+        <KioskButton onClick={() => send({ type: 'CONFIRM_FRAME' })} disabled={!session.frameId}>
+          {t('frame.confirm')}
+        </KioskButton>
+      </div>
     </Screen>
   );
 }
@@ -326,22 +393,64 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
   );
 }
 
-export function ReviewStage({ ctx, image }: { ctx: KioskContext; image: Blob | null }) {
-  const { t, send } = ctx;
-  const [url, setUrl] = useState<string | null>(null);
+const NO_SHOTS: Blob[] = [];
 
+export function ReviewStage({ ctx, image, shots = NO_SHOTS }: { ctx: KioskContext; image: Blob | null; shots?: Blob[] }) {
+  const { t, send, template, frame, session, assetUrl } = ctx;
+  const [url, setUrl] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(ON_DEVICE);
+
+  // Show the photo as it will look: cut out, on the chosen backdrop, in the frame.
+  // Falls back to the raw photo if that cannot be made (e.g. nobody was found).
   useEffect(() => {
     if (!image) return;
-    const objectUrl = URL.createObjectURL(image);
-    setUrl(objectUrl);
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [image]);
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    const show = (blob: Blob) => {
+      if (cancelled) return;
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+      setPreparing(false);
+    };
+    if (!ON_DEVICE) {
+      show(image);
+    } else {
+      setPreparing(true);
+      (async () => {
+        const cuts = [];
+        for (const shot of [...shots, image]) cuts.push(await cutout(shot));
+        const result = await renderFinalImage(
+          {
+            template,
+            background: resolveBackground(template, session.backgroundId),
+            frame,
+            foreground: cuts[0]!.foreground,
+            subjectBox: cuts[0]!.subjectBox,
+            shots: cuts,
+          },
+          { assetUrl },
+        );
+        show(result.blob);
+      })().catch(() => show(image));
+    }
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [image, shots, template, frame, session.backgroundId, assetUrl]);
 
   return (
     <Screen className="justify-between gap-6">
       <Title>{t('review.title')}</Title>
-      <div className="min-h-0 flex-1">
-        {url && <img src={url} alt="" className="h-full max-w-full rounded-2xl object-contain shadow-xl" />}
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6">
+        {preparing ? (
+          <>
+            <Spinner />
+            <p className="text-2xl opacity-70">{t('review.preparing')}</p>
+          </>
+        ) : (
+          url && <img src={url} alt="" className="h-full max-w-full rounded-2xl object-contain shadow-xl" />
+        )}
       </div>
       <div className="flex flex-wrap justify-center gap-5">
         <KioskButton variant="secondary" onClick={() => send({ type: 'RETAKE' })}>

@@ -9,7 +9,10 @@ import type { SessionStore } from '../../features/session/sessionStore';
 /** Everything a visitor screen needs. Screens never reach for globals. */
 export interface KioskContext {
   template: TemplateConfig;
+  /** The frame this session uses (the visitor's choice, else the template default). */
   frame: LoadedFrame;
+  /** Every frame the visitor can choose from. */
+  frames: LoadedFrame[];
   t: Translate;
   session: SessionState;
   store: StoreApi<SessionStore>;

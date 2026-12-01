@@ -7,7 +7,7 @@ import {
   type Size,
   type SubjectBox,
 } from '@accurova/image-engine';
-import type { BackgroundConfig, TemplateConfig } from '@accurova/template-engine';
+import type { BackgroundConfig, FrameConfig, TemplateConfig } from '@accurova/template-engine';
 import { loadDrawable } from '../frames/adapters/FrameAdapters';
 import type { LoadedFrame } from '../frames/FrameEngine';
 
@@ -38,13 +38,18 @@ export function templateOutputSize(template: TemplateConfig): Size {
   return outputSize(template.output.aspectRatio, template.output.longestEdge);
 }
 
+/** Each frame renders at its own aspect ratio, at the template's longest edge. */
+export function frameOutputSize(template: TemplateConfig, frame: Pick<FrameConfig, 'targetAspectRatio'>): Size {
+  return outputSize(frame.targetAspectRatio, template.output.longestEdge);
+}
+
 /**
  * Produces the finished JPEG from the three layers. All sizes, quality and
  * placement come from the template; nothing here is client-specific.
  */
 export async function renderFinalImage(request: CompositeRequest, deps: CompositorDeps): Promise<ComposeResult> {
   const { template, background, frame } = request;
-  const output = templateOutputSize(template);
+  const output = frameOutputSize(template, frame.config);
   const loadBackground = deps.loadBackground ?? loadDrawable;
   const image = await loadBackground(deps.assetUrl(background.image), output);
   return (deps.compose ?? composeFinal)(

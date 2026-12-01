@@ -48,5 +48,17 @@
   "action.retake": "重新拍照",
   "action.startOver": "重新开始",
   "result.done": "完成",
-  "complete.note": "祝您玩得开心！屏幕即将重置。"
+  "complete.note": "祝您玩得开心！屏幕即将重置。",
+  "frame.title": "选择相框",
+  "frame.confirm": "继续",
+  "frame.back": "返回",
+  "frame.shots": "{n} 张照片",
+  "frame.shot": "1 张照片",
+  "review.preparing": "正在准备照片…",
+  "history.open": "最近的照片",
+  "history.title": "最近的照片",
+  "history.empty": "暂无照片。",
+  "history.close": "关闭",
+  "history.back": "全部照片",
+  "history.scan": "扫码下载"
 }
