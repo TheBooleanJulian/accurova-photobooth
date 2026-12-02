@@ -11,6 +11,8 @@ export interface HistoryEntry {
   expiresAt: string;
   /** When the photo was delivered (epoch ms). */
   at: number;
+  /** The frame used; decides whether it can be printed. */
+  frameId?: string | null;
 }
 
 const key = (templateId: string) => `photobooth:${templateId}:history`;

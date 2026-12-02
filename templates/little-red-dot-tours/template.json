@@ -263,6 +263,19 @@
   "delivery": {
     "linkExpiryHours": 24
   },
+  "print": {
+    "enabled": true,
+    "paper": {
+      "widthMm": 100,
+      "heightMm": 148
+    },
+    "dpi": 300,
+    "copies": 2,
+    "safeMarginMm": 2,
+    "frames": [
+      "lrdt-strip-frame"
+    ]
+  },
   "session": {
     "idleResetSeconds": 90
   }

@@ -73,5 +73,8 @@
   "background.shotTitle": "选择第 {n} 张照片的背景",
   "idle.title": "您还在吗？",
   "idle.body": "{n} 秒后将重新开始。",
-  "idle.continue": "我还在"
+  "idle.continue": "我还在",
+  "print.button": "打印",
+  "print.preparing": "正在准备打印…",
+  "print.failed": "打印失败，请联系工作人员。"
 }
