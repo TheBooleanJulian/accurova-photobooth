@@ -143,9 +143,13 @@ export function createSessionStore(options: SessionStoreOptions): StoreApi<Sessi
       async hydrate() {
         try {
           const saved = await persistence.loadState();
-          const shotCount = options.shotCount ?? 1;
-          if (saved && saved.templateId === options.templateId && (saved.shotCount ?? 1) === shotCount) {
-            const withShots: SessionState = { ...saved, shotCount, shots: saved.shots ?? [] };
+          if (saved && saved.templateId === options.templateId) {
+            const withShots: SessionState = {
+              ...saved,
+              frameId: saved.frameId ?? null,
+              shotCount: saved.shotCount ?? 1,
+              shots: saved.shots ?? [],
+            };
             const image = await persistence.loadImage();
             const shots = (await persistence.loadShots?.()) ?? [];
             const imagesPresent =

@@ -25,6 +25,7 @@ export type QualityVerdict = 'preferred' | 'acceptable' | 'below-minimum';
 export type SessionStage =
   | 'welcome'
   | 'instructions'
+  | 'frame'
   | 'camera'
   | 'review'
   | 'background'

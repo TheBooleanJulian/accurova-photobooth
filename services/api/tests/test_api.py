@@ -45,7 +45,7 @@ def test_returns_full_template(client: TestClient):
     body = client.get("/api/templates/little-red-dot-tours").json()
     assert body["name"] == "Little Red Dot Tours"
     assert len(body["backgrounds"]) == 6
-    assert body["frames"][0]["sponsorSlots"][0]["id"] == "sponsor-primary"
+    assert all(slot["id"] and slot["asset"] for frame in body["frames"] for slot in frame["sponsorSlots"])
 
 
 @pytest.mark.parametrize("template_id", ["unknown", "..", "UPPER", "a%2Fb", "little-red-dot-tours.json"])

@@ -24,10 +24,12 @@ const capture: CaptureRecord = {
 const T0 = Date.parse('2026-11-12T01:00:00Z');
 const run = (events: SessionEvent[], from = initialSession('lrdt', 'en')) => events.reduce(transition, from);
 
-// welcome -> instructions -> background -> camera -> review -> processing (one shot)
+// welcome -> instructions -> frame -> background -> camera -> review -> processing (one shot)
 const toProcessing: SessionEvent[] = [
   { type: 'START', at: T0 },
   { type: 'READY' },
+  { type: 'SELECT_FRAME', frameId: 'classic', shotCount: 1 },
+  { type: 'CONFIRM_FRAME' },
   { type: 'SELECT_BACKGROUND', backgroundId: 'marina-bay-sands' },
   { type: 'CONFIRM_BACKGROUND' },
   { type: 'CAPTURED', capture },
@@ -43,7 +45,7 @@ describe('session machine', () => {
       state = transition(state, event);
       stages.push(state.stage);
     }
-    expect(stages).toEqual(['instructions', 'background', 'background', 'camera', 'review', 'processing', 'processing', 'processing', 'result', 'complete']);
+    expect(stages).toEqual(['instructions', 'frame', 'frame', 'background', 'background', 'camera', 'review', 'processing', 'processing', 'processing', 'result', 'complete']);
     expect(state).toMatchObject({ sessionId: 's1', jobId: 'j1', backgroundId: 'marina-bay-sands', delivery: { token: 'tok' } });
   });
 
@@ -52,7 +54,9 @@ describe('session machine', () => {
     for (const event of [{ type: 'READY' }, { type: 'CONFIRM_PHOTO' }, delivered, { type: 'DONE' }, { type: 'RETAKE' }] as SessionEvent[]) {
       expect(transition(welcome, event)).toBe(welcome);
     }
-    const background = run(toProcessing.slice(0, 2));
+    const frame = run(toProcessing.slice(0, 2));
+    expect(transition(frame, { type: 'CONFIRM_FRAME' })).toBe(frame); // nothing selected yet
+    const background = run(toProcessing.slice(0, 4));
     expect(transition(background, { type: 'CONFIRM_BACKGROUND' })).toBe(background); // nothing selected yet
     const processing = run(toProcessing);
     expect(transition(processing, { type: 'BACK' })).toBe(processing); // no leaving mid-processing
@@ -65,13 +69,14 @@ describe('session machine', () => {
   });
 
   it('counts retakes and discards everything made from the old photo', () => {
-    const state = run([...toProcessing.slice(0, 5), { type: 'RETAKE' }]);
+    const state = run([...toProcessing.slice(0, 7), { type: 'RETAKE' }]);
     expect(state).toMatchObject({ stage: 'camera', capture: null, retakes: 1 });
   });
 
   it('takes one shot per frame window before processing', () => {
-    const strip = initialSession('lrdt', 'en', 2);
-    const afterFirst = run(toProcessing, strip);
+    const strip = initialSession('lrdt', 'en');
+    const stripEvents = toProcessing.map((e) => (e.type === 'SELECT_FRAME' ? { ...e, frameId: 'strip', shotCount: 2 } : e));
+    const afterFirst = run(stripEvents, strip);
     expect(afterFirst).toMatchObject({ stage: 'camera', shots: [capture], capture: null });
     // A retake of the second shot keeps the first.
     const retaken = run([{ type: 'CAPTURED', capture }, { type: 'RETAKE' }], afterFirst);
@@ -81,7 +86,7 @@ describe('session machine', () => {
     // A failed strip that needs a retake starts all shots again.
     const failed = transition(done, { type: 'FAILED', error: { code: 'no-subject', retryable: false, retake: true } });
     expect(transition(failed, { type: 'RETAKE' })).toMatchObject({ stage: 'camera', shots: [] });
-    expect(transition(strip, { type: 'RESET' }).shotCount).toBe(2);
+    expect(afterFirst).toMatchObject({ frameId: 'strip', shotCount: 2 });
   });
 
   it('handles processing failures: retry in place, retake, or go back', () => {
@@ -115,9 +120,10 @@ describe('resumeSession', () => {
 
   it('resumes early stages and stages whose photograph survived', () => {
     expect(resumeSession(at(toProcessing.slice(0, 1)), context).stage).toBe('instructions');
-    expect(resumeSession(at(toProcessing.slice(0, 3)), context).stage).toBe('background');
-    expect(resumeSession(at(toProcessing.slice(0, 4)), context).stage).toBe('camera');
-    expect(resumeSession(at(toProcessing.slice(0, 5)), context).stage).toBe('review');
+    expect(resumeSession(at(toProcessing.slice(0, 3)), context).stage).toBe('frame');
+    expect(resumeSession(at(toProcessing.slice(0, 5)), context).stage).toBe('background');
+    expect(resumeSession(at(toProcessing.slice(0, 6)), context).stage).toBe('camera');
+    expect(resumeSession(at(toProcessing.slice(0, 7)), context).stage).toBe('review');
     expect(resumeSession(at(toProcessing), context)).toMatchObject({ stage: 'processing', error: null });
   });
 
@@ -151,6 +157,8 @@ describe('session store', () => {
     await store.getState().hydrate();
     store.getState().send({ type: 'START', at: T0 });
     store.getState().send({ type: 'READY' });
+    store.getState().send({ type: 'SELECT_FRAME', frameId: 'classic', shotCount: 1 });
+    store.getState().send({ type: 'CONFIRM_FRAME' });
     store.getState().send({ type: 'SELECT_BACKGROUND', backgroundId: 'marina-bay-sands' });
     store.getState().send({ type: 'CONFIRM_BACKGROUND' });
     store.getState().setCapture(image, capture);
@@ -175,6 +183,8 @@ describe('session store', () => {
     const store = createSessionStore({ templateId: 'lrdt', defaultLocale: 'en', persistence });
     store.getState().send({ type: 'START', at: T0 });
     store.getState().send({ type: 'READY' });
+    store.getState().send({ type: 'SELECT_FRAME', frameId: 'classic', shotCount: 1 });
+    store.getState().send({ type: 'CONFIRM_FRAME' });
     store.getState().send({ type: 'SELECT_BACKGROUND', backgroundId: 'marina-bay-sands' });
     store.getState().send({ type: 'CONFIRM_BACKGROUND' });
     store.getState().setCapture(image, capture);
