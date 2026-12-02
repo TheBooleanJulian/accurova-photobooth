@@ -14,8 +14,7 @@ import {
 import { LOCALE_NAMES } from '../../features/i18n/strings';
 import { resolveBackground } from '../../features/backgrounds/BackgroundLibrary';
 import { renderFinalImage } from '../../features/compositing/Compositor';
-import { loadHistory } from '../../features/history/history';
-import { ON_DEVICE, cutout, drawLiveCutout, loadSegmenter } from '../../features/segmentation/onDevice';
+import { ON_DEVICE, cutout, drawLivePreview, liveWork, loadSegmenter } from '../../features/segmentation/onDevice';
 import { playShutter, playTick } from '../../features/sound/sfx';
 import { HistoryPanel } from './HistoryPanel';
 import { KioskButton, PositioningGuide, Screen, Spinner, Title, type KioskContext } from './ui';
@@ -27,7 +26,6 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
   const { template, t, session, send, assetUrl } = ctx;
   const [showHistory, setShowHistory] = useState(false);
   const closeHistory = useCallback(() => setShowHistory(false), []);
-  const hasHistory = loadHistory(template.id).length > 0;
   // Fetch the background-removal model while the visitor is still on the welcome screen.
   useEffect(() => {
     if (!ON_DEVICE) return;
@@ -36,7 +34,16 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
   }, []);
   return (
     <Screen className="justify-between">
-      <div className="flex w-full justify-end gap-3" aria-label={t('welcome.language')}>
+      <div className="flex w-full items-center justify-between gap-3">
+        {/* Always shown, so staff can find earlier photos; the panel says when there are none yet. */}
+        <button
+          type="button"
+          onClick={() => setShowHistory(true)}
+          className="min-h-14 rounded-full border-2 border-[var(--k-primary)] px-7 text-xl text-[var(--k-primary)]"
+        >
+          {t('history.open')}
+        </button>
+        <div className="flex gap-3" aria-label={t('welcome.language')}>
         {template.locales.length > 1 &&
           template.locales.map((locale) => (
             <button
@@ -52,6 +59,7 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
             </button>
           ))}
       </div>
+      </div>
 
       <div className="flex flex-col items-center gap-14">
         <img src={assetUrl(template.branding.logo)} alt={template.name} className="w-[min(78vw,36rem)]" />
@@ -61,11 +69,6 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
       </div>
 
       <div className="flex flex-col items-center gap-4">
-        {hasHistory && (
-          <KioskButton variant="quiet" onClick={() => setShowHistory(true)} className="min-h-14 text-xl">
-            {t('history.open')}
-          </KioskButton>
-        )}
         <p className="max-w-2xl text-base leading-relaxed opacity-70">{t('welcome.privacy')}</p>
       </div>
       {showHistory && <HistoryPanel ctx={ctx} onClose={closeHistory} />}
@@ -154,7 +157,7 @@ export function InstructionsStage({ ctx }: { ctx: KioskContext }) {
 type CameraPhase = 'starting' | 'ready' | 'countdown' | 'capturing' | 'error';
 
 export function CameraStage({ ctx }: { ctx: KioskContext }) {
-  const { template, t, send, store, session, assetUrl } = ctx;
+  const { template, t, send, store, session, assetUrl, frame } = ctx;
   const liveRef = useRef<HTMLCanvasElement>(null);
   const [live, setLive] = useState(false);
   const managerRef = useRef<CameraManager>(null);
@@ -195,17 +198,25 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
     if (!stream || !ON_DEVICE) return;
     let stopped = false;
     let backdrop: HTMLImageElement | null = null;
+    const chosen = resolveBackground(template, session.backgroundId);
     const image = new Image();
     image.onload = () => (backdrop = image);
-    image.src = assetUrl(resolveBackground(template, session.backgroundId).image);
-    const work = { small: document.createElement('canvas'), alpha: document.createElement('canvas') };
+    image.src = assetUrl(chosen.image);
+    // The window this shot goes into, and the same placement rules as the final photo.
+    const slot = frame.windows[Math.min(session.shots.length, frame.windows.length - 1)]!;
+    const layout = {
+      aspect: slot.width / slot.height,
+      composition: frame.config.windowComposition ?? chosen.composition,
+      relativeToWindow: Boolean(frame.config.windowComposition),
+    };
+    const work = liveWork();
     const loop = async () => {
       while (!stopped) {
         const video = videoRef.current;
         const target = liveRef.current;
         if (!video || !target) break;
         try {
-          const drawn = await drawLiveCutout(video, target, backdrop, work, performance.now(), facing === 'user');
+          const drawn = await drawLivePreview(video, target, backdrop, work, performance.now(), facing === 'user', layout);
           if (drawn && !stopped) setLive(true);
         } catch {
           setLive(false);
@@ -219,7 +230,7 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
       stopped = true;
       setLive(false);
     };
-  }, [stream, template, session.backgroundId, assetUrl, facing]);
+  }, [stream, template, session.backgroundId, session.shots.length, frame, assetUrl, facing]);
 
   const start = useCallback(async () => {
     setPhase('starting');
@@ -333,14 +344,15 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
             mirrored={facing === 'user'}
             className="absolute inset-0 h-full w-full object-contain"
           />
-          <canvas
-            ref={liveRef}
-            aria-hidden
-            className={`absolute inset-0 h-full w-full object-contain ${live ? '' : 'invisible'}`}
-          />
-          {phase !== 'error' && hasFrame && <PositioningGuide />}
+          {phase !== 'error' && hasFrame && !live && <PositioningGuide />}
         </div>
       </div>
+      {/* Live preview: exactly this shot's frame window, edge to edge, over the camera picture. */}
+      <canvas
+        ref={liveRef}
+        aria-hidden
+        className={`absolute inset-0 h-full w-full bg-black object-contain ${live ? '' : 'invisible'}`}
+      />
 
       {session.shotCount > 1 && phase !== 'error' && (
         <p className="absolute inset-x-0 top-[max(1.5rem,env(safe-area-inset-top))] text-center text-3xl font-semibold drop-shadow">

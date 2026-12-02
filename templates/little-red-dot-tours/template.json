@@ -168,6 +168,11 @@
         "width": 0.9185,
         "height": 0.7448
       },
+      "windowComposition": {
+        "subjectAnchorX": 0.5,
+        "subjectAnchorY": 0.99,
+        "subjectScale": 0.9
+      },
       "branding": {
         "brandName": "Little Red Dot Tours",
         "showBrandLogo": true,
