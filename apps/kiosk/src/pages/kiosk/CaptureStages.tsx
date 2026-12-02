@@ -423,14 +423,18 @@ export function ReviewStage({ ctx, image, shots = NO_SHOTS }: { ctx: KioskContex
       (async () => {
         const cuts = [];
         for (const shot of [...shots, image]) cuts.push(await cutout(shot));
+        // Each kept shot on its own backdrop, this one on the backdrop just chosen;
+        // windows for photos not taken yet show only the backdrop.
+        const backdrops = [...session.shotBackgrounds, session.backgroundId].map((id) => resolveBackground(template, id));
         const result = await renderFinalImage(
           {
             template,
-            background: resolveBackground(template, session.backgroundId),
+            background: backdrops[backdrops.length - 1]!,
             frame,
             foreground: cuts[0]!.foreground,
             subjectBox: cuts[0]!.subjectBox,
-            shots: cuts,
+            shots: cuts.map((cut, i) => ({ ...cut, background: backdrops[i] })),
+            emptyWindows: 'backdrop',
           },
           { assetUrl },
         );
@@ -441,7 +445,7 @@ export function ReviewStage({ ctx, image, shots = NO_SHOTS }: { ctx: KioskContex
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [image, shots, template, frame, session.backgroundId, assetUrl]);
+  }, [image, shots, template, frame, session.backgroundId, session.shotBackgrounds, assetUrl]);
 
   return (
     <Screen className="justify-between gap-6">

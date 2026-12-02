@@ -6,7 +6,7 @@ import { frameOutputSize } from '../../features/compositing/Compositor';
 import { addHistory } from '../../features/history/history';
 import { unlockSound } from '../../features/sound/sfx';
 import { FrameEngine, FrameError, type LoadedFrame } from '../../features/frames';
-import { createTranslate } from '../../features/i18n/strings';
+import { createTranslate, type Translate } from '../../features/i18n/strings';
 import { IdleTimer, watchActivity } from '../../features/kiosk/IdleTimer';
 import { WakeLockController } from '../../features/kiosk/WakeLock';
 import { isBusy, type SessionEvent } from '../../features/session/sessionMachine';
@@ -67,6 +67,39 @@ function useBooth(templateId: string) {
   return { booth, problem };
 }
 
+const IDLE_WARNING_SECONDS = 15;
+
+/** "Are you still there?" with a countdown; any tap keeps the session. */
+function IdleWarning({ t, onStay, onTimeout }: { t: Translate; onStay: () => void; onTimeout: () => void }) {
+  const [left, setLeft] = useState(IDLE_WARNING_SECONDS);
+  useEffect(() => {
+    if (left <= 0) {
+      onTimeout();
+      return;
+    }
+    const timer = setTimeout(() => setLeft((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [left, onTimeout]);
+  return (
+    <div
+      role="alertdialog"
+      aria-live="assertive"
+      className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-8 bg-black/75 px-10 text-center text-white"
+      onPointerDown={onStay}
+    >
+      <p className="text-5xl font-semibold">{t('idle.title')}</p>
+      <p className="text-3xl opacity-85">{t('idle.body', { n: left })}</p>
+      <button
+        type="button"
+        onClick={onStay}
+        className="min-h-24 min-w-72 rounded-full bg-white px-12 text-3xl font-semibold text-black active:scale-[0.97]"
+      >
+        {t('idle.continue')}
+      </button>
+    </div>
+  );
+}
+
 /** The visitor-facing kiosk for one template. Contains no admin controls or links. */
 export function KioskPage() {
   const { templateId = '' } = useParams();
@@ -123,10 +156,11 @@ function Kiosk({ template, frames, store }: Booth) {
     return () => void wakeLock.disable();
   }, []);
 
-  // Reset abandoned sessions. Idle never counts while the booth itself is working.
+  // Reset abandoned sessions, after a visible warning. Idle never counts while the booth itself is working.
   const idleRef = useRef<IdleTimer>(null);
+  const [idleWarning, setIdleWarning] = useState(false);
   useEffect(() => {
-    const timer = new IdleTimer(template.session.idleResetSeconds * 1000, () => send({ type: 'RESET' }));
+    const timer = new IdleTimer(template.session.idleResetSeconds * 1000, () => setIdleWarning(true));
     idleRef.current = timer;
     const detach = watchActivity(window, timer);
     return () => {
@@ -137,10 +171,19 @@ function Kiosk({ template, frames, store }: Booth) {
   const waiting = session.stage === 'welcome' || isBusy(session);
   useEffect(() => {
     const timer = idleRef.current;
+    setIdleWarning(false);
     if (!timer) return;
     if (waiting) timer.stop();
     else timer.start();
   }, [waiting, session.stage]);
+  const stillHere = useCallback(() => {
+    setIdleWarning(false);
+    idleRef.current?.start();
+  }, []);
+  const giveUp = useCallback(() => {
+    setIdleWarning(false);
+    send({ type: 'RESET' });
+  }, [send]);
 
   // The rendered photo lives only as long as its session.
   useEffect(() => {
@@ -176,6 +219,7 @@ function Kiosk({ template, frames, store }: Booth) {
       )}
       {session.stage === 'result' && <ResultStage ctx={ctx} finalImage={finalImage} />}
       {session.stage === 'complete' && <CompleteStage ctx={ctx} />}
+      {idleWarning && <IdleWarning t={t} onStay={stillHere} onTimeout={giveUp} />}
     </main>
   );
 }

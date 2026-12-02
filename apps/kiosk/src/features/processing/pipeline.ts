@@ -28,6 +28,8 @@ export interface PipelineInput {
   capture: Blob;
   /** Every shot of a photo strip, in window order (on-device processing only). */
   captures?: Blob[];
+  /** The backdrop of each shot, same order as `captures`. Defaults to `background`. */
+  backgrounds?: BackgroundConfig[];
   /** Reuse a server session from before a reload, if there is one. */
   sessionId?: string | null;
   signal?: AbortSignal;
@@ -164,7 +166,7 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
         frame: input.frame,
         foreground: cut.foreground,
         subjectBox: cut.subjectBox,
-        shots: cuts.length > 1 ? cuts : undefined,
+        shots: cuts.length > 1 ? cuts.map((cut, i) => ({ ...cut, background: input.backgrounds?.[i] })) : undefined,
       });
       enter('deliver');
       const delivery = await retrying(() => deps.api.uploadResult(sessionId, final.blob));

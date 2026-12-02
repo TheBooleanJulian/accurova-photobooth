@@ -82,7 +82,10 @@ def main() -> int:
         shot("4-review")
         page.get_by_role("button", name="Use this photo").click()
 
-        # Shot 2 of the photo strip.
+        # Shot 2 of the photo strip gets its own backdrop.
+        expect(page.get_by_text("Choose the backdrop for photo 2")).to_be_visible(timeout=15_000)
+        page.get_by_role("button", name="Merlion Park").click()
+        page.get_by_role("button", name="Continue").click()
         expect(page.get_by_text("Photo 2 of 2")).to_be_visible(timeout=15_000)
         expect(take).to_be_enabled(timeout=15_000)
         take.click()
