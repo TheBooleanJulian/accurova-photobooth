@@ -18,8 +18,13 @@ export interface CompositeRequest {
   /** The segmented visitor (RGBA) and the person's bounds within it. */
   foreground: Drawable<CanvasImageSource>;
   subjectBox: SubjectBox;
-  /** One cut-out per frame window (photo strips). Window i gets shot i, the last shot repeats. */
-  shots?: Array<{ foreground: Drawable<CanvasImageSource>; subjectBox: SubjectBox }>;
+  /** One cut-out per frame window (photo strips), each optionally with its own backdrop. */
+  shots?: Array<{ foreground: Drawable<CanvasImageSource>; subjectBox: SubjectBox; background?: BackgroundConfig }>;
+  /**
+   * Windows beyond the last shot: 'repeat' the last shot (default) or show just the
+   * backdrop ('backdrop', used while reviewing a strip that is not finished yet).
+   */
+  emptyWindows?: 'repeat' | 'backdrop';
 }
 
 export interface CompositorDeps {
@@ -28,10 +33,14 @@ export interface CompositorDeps {
   compose?: typeof composeFinal;
 }
 
-/** Window i gets shot i; with fewer shots than windows the last one repeats. */
-function fillWindows(windows: Rect[], request: CompositeRequest) {
-  const shots = request.shots?.length ? request.shots : [{ foreground: request.foreground, subjectBox: request.subjectBox }];
-  return windows.map((window, i) => ({ window, ...shots[Math.min(i, shots.length - 1)]! }));
+type LoadedShot = { foreground: Drawable<CanvasImageSource>; subjectBox: SubjectBox; background?: Drawable; composition?: BackgroundConfig['composition'] };
+
+/** Window i gets shot i; windows beyond the last shot repeat it or show only the backdrop. */
+function fillWindows(windows: Rect[], shots: LoadedShot[], emptyWindows: 'repeat' | 'backdrop') {
+  return windows.map((window, i) => {
+    if (i < shots.length) return { window, ...shots[i]! };
+    return emptyWindows === 'backdrop' ? { window } : { window, ...shots[shots.length - 1]! };
+  });
 }
 
 export function templateOutputSize(template: TemplateConfig): Size {
@@ -52,6 +61,21 @@ export async function renderFinalImage(request: CompositeRequest, deps: Composit
   const output = frameOutputSize(template, frame.config);
   const loadBackground = deps.loadBackground ?? loadDrawable;
   const image = await loadBackground(deps.assetUrl(background.image), output);
+  // Each shot may have its own backdrop; load each distinct one once.
+  const loaded = new Map<string, Promise<Drawable<CanvasImageSource>>>([[background.image, Promise.resolve(image)]]);
+  const backdrop = (config: BackgroundConfig) => {
+    if (!loaded.has(config.image)) loaded.set(config.image, loadBackground(deps.assetUrl(config.image), output));
+    return loaded.get(config.image)!;
+  };
+  const requested = request.shots?.length ? request.shots : [{ foreground: request.foreground, subjectBox: request.subjectBox }];
+  const shots: LoadedShot[] = await Promise.all(
+    requested.map(async (shot) => {
+      const own = 'background' in shot && shot.background ? shot.background : undefined;
+      return own
+        ? { foreground: shot.foreground, subjectBox: shot.subjectBox, background: await backdrop(own), composition: own.composition }
+        : { foreground: shot.foreground, subjectBox: shot.subjectBox };
+    }),
+  );
   return (deps.compose ?? composeFinal)(
     {
       output,
@@ -64,7 +88,10 @@ export async function renderFinalImage(request: CompositeRequest, deps: Composit
       sponsors: frame.sponsors,
       shadowOpacity: template.output.shadowOpacity,
       windowComposition: frame.config.windowComposition,
-      shots: frame.windows.length > 1 ? fillWindows(frame.windows, request) : undefined,
+      shots:
+        frame.windows.length > 1 || requested.length > 1
+          ? fillWindows(frame.windows, shots, request.emptyWindows ?? 'repeat')
+          : undefined,
     },
     { jpegQuality: template.output.jpegQuality },
   );

@@ -41,6 +41,8 @@ export interface SessionState {
   shotCount: number;
   /** Confirmed shots so far, in window order. Images are stored separately. */
   shots: CaptureRecord[];
+  /** The backdrop chosen for each confirmed shot (same order as `shots`). */
+  shotBackgrounds: string[];
   retakes: number;
   backgroundId: string | null;
   /** Server-side ids, kept so a reload can resume the same idempotent job. */
@@ -80,6 +82,7 @@ export function initialSession(templateId: string, locale: string, shotCount = 1
     frameId: null,
     shotCount,
     shots: [],
+    shotBackgrounds: [],
     retakes: 0,
     backgroundId: null,
     sessionId: null,
@@ -94,6 +97,7 @@ const discardPhoto = (state: SessionState): SessionState => ({
   ...state,
   capture: null,
   shots: [],
+  shotBackgrounds: [],
   jobId: null,
   delivery: null,
   error: null,
@@ -125,23 +129,27 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
       if (event.type === 'CAPTURED') return { ...state, stage: 'review', capture: event.capture, error: null };
       if (event.type === 'FAILED') return { ...state, error: event.error };
       if (event.type === 'RETRY') return { ...state, error: null };
-      if (event.type === 'BACK') return { ...discardPhoto(state), stage: 'background' };
+      // Back to this shot's backdrop; earlier confirmed shots stay.
+      if (event.type === 'BACK') return { ...state, capture: null, error: null, stage: 'background' };
       return state;
 
     case 'review':
       // A retake replaces only the shot under review; earlier confirmed shots stay.
       if (event.type === 'RETAKE') return { ...state, capture: null, error: null, stage: 'camera', retakes: state.retakes + 1 };
-      if (event.type === 'CONFIRM_PHOTO' && state.capture) {
+      if (event.type === 'CONFIRM_PHOTO' && state.capture && state.backgroundId) {
         const shots = [...state.shots, state.capture];
+        const shotBackgrounds = [...state.shotBackgrounds, state.backgroundId];
         const done = shots.length >= state.shotCount;
-        return { ...state, shots, capture: null, stage: done ? 'processing' : 'camera', error: null };
+        // Each further shot gets its own backdrop choice (the last one stays selected).
+        return { ...state, shots, shotBackgrounds, capture: null, stage: done ? 'processing' : 'background', error: null };
       }
       return state;
 
     case 'background':
       if (event.type === 'SELECT_BACKGROUND') return { ...state, backgroundId: event.backgroundId };
       if (event.type === 'CONFIRM_BACKGROUND' && state.backgroundId) return { ...state, stage: 'camera', error: null };
-      if (event.type === 'BACK') return { ...state, stage: 'frame' };
+      // Changing the frame is only possible before the first photo is kept.
+      if (event.type === 'BACK' && state.shots.length === 0) return { ...state, stage: 'frame' };
       return state;
 
     case 'processing':
@@ -195,8 +203,9 @@ export function resumeSession(saved: SessionState, context: ResumeContext): Sess
   }
   if (saved.stage === 'instructions' || saved.stage === 'camera') return { ...saved, error: null };
 
-  if (saved.stage === 'background' || saved.stage === 'frame') return { ...discardPhoto(saved), error: null };
-  // review and processing need their photographs.
+  if (saved.stage === 'frame') return { ...discardPhoto(saved), error: null };
+  if (saved.stage === 'background' && saved.shots.length === 0) return { ...saved, error: null };
+  // review and processing (and a later shot's backdrop) need their photographs.
   const needsImages = saved.stage === 'review' ? saved.capture !== null : saved.shots.length > 0;
   if (!needsImages || !context.hasCaptureImage) {
     return { ...discardPhoto(saved), stage: 'camera' };

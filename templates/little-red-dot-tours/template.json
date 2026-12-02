@@ -264,6 +264,6 @@
     "linkExpiryHours": 24
   },
   "session": {
-    "idleResetSeconds": 60
+    "idleResetSeconds": 90
   }
 }

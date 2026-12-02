@@ -69,5 +69,9 @@
   "background.name.heritage-architecture": "浮尔顿历史建筑",
   "frame.name.lrdt-strip-frame": "照片条",
   "frame.name.lrdt-standard-frame": "经典相框",
-  "download.credit": "摄影：Accurova"
+  "download.credit": "摄影：Accurova",
+  "background.shotTitle": "选择第 {n} 张照片的背景",
+  "idle.title": "您还在吗？",
+  "idle.body": "{n} 秒后将重新开始。",
+  "idle.continue": "我还在"
 }

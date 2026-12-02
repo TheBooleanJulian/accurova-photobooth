@@ -300,6 +300,30 @@ describe('renderFinalImage', () => {
     expect(input.shots).toBeUndefined();
   });
 
+  it('reviews an unfinished strip with empty windows, each shot on its own backdrop', async () => {
+    const loaded = await engine().load(frame, output);
+    const strip = { ...loaded, windows: [loaded.window, { ...loaded.window, y: 1000 }] };
+    const compose = vi.fn<typeof composeFinal>(async () => ({ blob: new Blob(), width: 1, height: 1, report: {} as never }));
+    const first = drawable('A', 10, 10);
+    const [bgA, bgB] = [template.backgrounds[0]!, template.backgrounds[2]!];
+    await renderFinalImage(
+      {
+        template,
+        background: bgB,
+        frame: strip,
+        foreground: first,
+        subjectBox: [0, 0, 1, 1],
+        shots: [{ foreground: first, subjectBox: [0, 0, 1, 1], background: bgA }],
+        emptyWindows: 'backdrop',
+      },
+      { assetUrl: (p) => p, loadBackground: async (url) => drawable(url), compose },
+    );
+    const shots = compose.mock.calls[0]![0].shots!;
+    expect(shots[0]!.foreground).toBe(first);
+    expect(shots[0]!.background!.source).toBe(bgA.image);
+    expect(shots[1]!.foreground).toBeUndefined(); // photo 2 not taken yet: backdrop only
+  });
+
   it('gives each window of a photo strip its own shot, repeating the last when short', async () => {
     const loaded = await engine().load(frame, output);
     const strip = { ...loaded, windows: [loaded.window, { ...loaded.window, y: 1000 }, { ...loaded.window, y: 1500 }] };
