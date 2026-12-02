@@ -134,6 +134,21 @@ export const templateSchema = z
     delivery: z.object({
       linkExpiryHours: z.number().positive().default(24),
     }),
+    /** Printing (AirPrint). Absent or disabled: no Print button. */
+    print: z
+      .object({
+        enabled: z.boolean().default(false),
+        /** Paper size; the SELPHY postcard is 100 × 148 mm. */
+        paper: z.object({ widthMm: z.number().positive(), heightMm: z.number().positive() }),
+        dpi: z.number().int().min(150).max(600).default(300),
+        /** Copies side by side on one sheet, cut apart by hand. */
+        copies: z.number().int().min(1).max(4).default(2),
+        /** Clear space kept on every side of each copy (borderless printers trim the edges). */
+        safeMarginMm: z.number().min(0).max(10).default(2),
+        /** Frames that can be printed; all when absent. */
+        frames: z.array(slug).optional(),
+      })
+      .optional(),
     session: z.object({
       idleResetSeconds: z.number().int().positive().default(60),
     }),

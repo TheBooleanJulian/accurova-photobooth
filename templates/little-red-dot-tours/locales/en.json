@@ -73,5 +73,9 @@
   "background.shotTitle": "Choose the backdrop for photo {n}",
   "idle.title": "Are you still there?",
   "idle.body": "Starting over in {n} seconds.",
-  "idle.continue": "I'm still here"
+  "idle.continue": "I'm still here",
+  "print.button": "Print",
+  "print.preparing": "Preparing print…",
+  "print.failed": "Printing didn't work. Please ask a member of staff.",
+  "print.sheets": "{n} × 4R ({strips} strips)"
 }

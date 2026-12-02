@@ -1,4 +1,4 @@
-import type { Drawable } from '@accurova/image-engine';
+import { coverCrop, placeSubject, type Composition, type Drawable } from '@accurova/image-engine';
 import { ApiError } from '../../services/api';
 
 /**
@@ -167,30 +167,57 @@ export function cutout(capture: Blob): Promise<Cutout> {
   return pending;
 }
 
+export interface LiveLayout {
+  /** Width / height of the frame window this shot goes into. */
+  aspect: number;
+  composition: Composition;
+  /** True: composition is relative to the window (frame windowComposition); false: to the backdrop photo. */
+  relativeToWindow: boolean;
+}
+
+export interface LiveWork {
+  small: HTMLCanvasElement;
+  alpha: HTMLCanvasElement;
+  person: HTMLCanvasElement;
+}
+
+export function liveWork(): LiveWork {
+  return { small: canvas(1, 1), alpha: canvas(1, 1), person: canvas(1, 1) };
+}
+
 /**
- * Live preview: segments one video frame and draws the person over `backdrop`
- * into `target`. Returns false when it could not draw (model still loading).
+ * Live preview: segments one video frame and draws exactly what this shot's
+ * frame window will show: the backdrop cover-cropped to the window, and the
+ * visitor scaled and placed by the same rules as the final photo (feet on the
+ * window's bottom edge for strip and classic frames). Mirrored like a selfie
+ * view when asked. Returns false when it could not draw (model still loading).
  */
-export async function drawLiveCutout(
+export async function drawLivePreview(
   video: HTMLVideoElement,
   target: HTMLCanvasElement,
-  backdrop: CanvasImageSource | null,
-  work: { small: HTMLCanvasElement; alpha: HTMLCanvasElement },
+  backdrop: HTMLImageElement | null,
+  work: LiveWork,
   timestamp: number,
-  mirror = false,
+  mirror: boolean,
+  layout: LiveLayout,
 ): Promise<boolean> {
   if (video.readyState < 2 || !video.videoWidth) return false;
   const segmenter = await loadSegmenter('VIDEO');
   const vw = video.videoWidth;
   const vh = video.videoHeight;
-  const scale = Math.min(1, 384 / Math.max(vw, vh));
+  const scale = Math.min(1, 512 / Math.max(vw, vh));
   const w = Math.round(vw * scale);
   const h = Math.round(vh * scale);
-  if (work.small.width !== w || work.small.height !== h) {
-    work.small.width = w;
-    work.small.height = h;
+  resize(work.small, w, h);
+  const sctx = work.small.getContext('2d')!;
+  sctx.save();
+  if (mirror) {
+    sctx.translate(w, 0);
+    sctx.scale(-1, 1);
   }
-  work.small.getContext('2d')!.drawImage(video, 0, 0, w, h);
+  sctx.drawImage(video, 0, 0, w, h);
+  sctx.restore();
+
   const result = segmenter.segmentForVideo(work.small, timestamp);
   const masks = result.confidenceMasks;
   if (!masks?.length) {
@@ -199,44 +226,55 @@ export async function drawLiveCutout(
   }
   const mw = masks[0]!.width;
   const mh = masks[0]!.height;
-  const { alpha } = maskToAlpha(mw, mh, personFrom(masks));
+  const { alpha, box } = maskToAlpha(mw, mh, personFrom(masks));
   result.close();
-  if (work.alpha.width !== mw || work.alpha.height !== mh) {
-    work.alpha.width = mw;
-    work.alpha.height = mh;
-  }
+  resize(work.alpha, mw, mh);
   work.alpha.getContext('2d')!.putImageData(alpha, 0, 0);
 
-  if (target.width !== w * 2 || target.height !== h * 2) {
-    target.width = w * 2;
-    target.height = h * 2;
-  }
+  // The visitor alone, on transparency.
+  resize(work.person, mw, mh);
+  const pctx = work.person.getContext('2d')!;
+  pctx.globalCompositeOperation = 'source-over';
+  pctx.clearRect(0, 0, mw, mh);
+  pctx.drawImage(work.small, 0, 0, mw, mh);
+  pctx.globalCompositeOperation = 'destination-in';
+  pctx.drawImage(work.alpha, 0, 0);
+  pctx.globalCompositeOperation = 'source-over';
+
+  // The window, at a comfortable preview resolution.
+  const H = 1100;
+  const W = Math.round(H * layout.aspect);
+  resize(target, W, H);
   const ctx = target.getContext('2d')!;
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.clearRect(0, 0, target.width, target.height);
-  // Person layer: the frame masked by the alpha map (mirrored like a selfie view when asked).
-  ctx.save();
-  if (mirror) {
-    ctx.translate(target.width, 0);
-    ctx.scale(-1, 1);
-  }
-  ctx.drawImage(video, 0, 0, target.width, target.height);
-  ctx.globalCompositeOperation = 'destination-in';
-  ctx.drawImage(work.alpha, 0, 0, target.width, target.height);
-  ctx.restore();
-  // Backdrop behind the person, never mirrored.
-  ctx.globalCompositeOperation = 'destination-over';
-  if (backdrop) {
-    const bw = (backdrop as { width: number }).width;
-    const bh = (backdrop as { height: number }).height;
-    const cover = Math.max(target.width / bw, target.height / bh);
-    const dw = bw * cover;
-    const dh = bh * cover;
-    ctx.drawImage(backdrop, (target.width - dw) / 2, (target.height - dh) / 2, dw, dh);
+  ctx.clearRect(0, 0, W, H);
+  if (backdrop && backdrop.naturalWidth) {
+    const crop = coverCrop({ width: backdrop.naturalWidth, height: backdrop.naturalHeight }, { width: W, height: H });
+    ctx.drawImage(backdrop, crop.x, crop.y, crop.width, crop.height, 0, 0, W, H);
   } else {
     ctx.fillStyle = '#F7F0E3';
-    ctx.fillRect(0, 0, target.width, target.height);
+    ctx.fillRect(0, 0, W, H);
   }
-  ctx.globalCompositeOperation = 'source-over';
+  if (box) {
+    const placement = placeSubject({
+      foreground: { width: mw, height: mh },
+      subjectBox: box,
+      background:
+        layout.relativeToWindow || !backdrop?.naturalWidth
+          ? { width: W, height: H }
+          : { width: backdrop.naturalWidth, height: backdrop.naturalHeight },
+      window: { x: 0, y: 0, width: W, height: H },
+      composition: layout.composition,
+    });
+    const { rect } = placement;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(work.person, rect.x, rect.y, rect.width, rect.height);
+  }
   return true;
+}
+
+function resize(c: HTMLCanvasElement, width: number, height: number) {
+  if (c.width !== width || c.height !== height) {
+    c.width = width;
+    c.height = height;
+  }
 }

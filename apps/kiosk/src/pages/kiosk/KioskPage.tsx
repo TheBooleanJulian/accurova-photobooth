@@ -193,8 +193,15 @@ function Kiosk({ template, frames, store }: Booth) {
   // Remember delivered photos so the welcome screen can show them again.
   const delivered = session.delivery;
   useEffect(() => {
-    if (delivered) addHistory(template.id, { token: delivered.token, expiresAt: delivered.expiresAt, at: Date.now() });
-  }, [delivered, template.id]);
+    if (delivered) {
+      addHistory(template.id, {
+        token: delivered.token,
+        expiresAt: delivered.expiresAt,
+        at: Date.now(),
+        frameId: store.getState().session.frameId ?? template.defaultFrameId,
+      });
+    }
+  }, [delivered, template.id, template.defaultFrameId, store]);
 
   const frame = frames.find((f) => f.config.id === session.frameId) ?? frames[0]!;
   const ctx: KioskContext = { template, frame, frames, t, session, store, send, assetUrl };

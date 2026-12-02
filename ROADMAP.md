@@ -67,12 +67,15 @@ Full kiosk flow, EN/中文, QR code + download page, auto reset.
 - ✅ End-to-end test of the whole visitor flow in CI (fake camera, mock segmenter)
 - ⬜ Supabase and R2 verified against real services
 
-## Printing ⬜ (needed for the actual event, after the pre-trial)
-- ⬜ Print the 1:3 photo strip (2×6 in, 600×1800 px at 300 dpi) **twice, side by side on one
-  4R sheet** (4×6 in, 1200×1800 px at 300 dpi), then cut by hand along the centre line:
-  one sheet gives two strips
-- ⬜ Print layout: a thin cut guide on the centre line, no scaling or cropping of the strip
-- ⬜ How the iPad sends the job to the printer (AirPrint, or a print server) is not decided yet
+## Printing 🟡 (needed for the actual event)
+- ✅ Print sheet: the 1:3 strip twice, side by side, on one SELPHY postcard (100 × 148 mm,
+  1181 × 1748 px at 300 dpi), 2 mm safe margin for the borderless trim, cut ticks on the
+  centre line; cut by hand into two strips
+- ✅ Print button on the result screen and in Recent photos (strip frame only; `print` in template.json)
+- ✅ Printing goes through AirPrint: the iOS print sheet opens and someone taps Print
+  (a web page cannot print silently; the SELPHY's USB-C is for computers, not iPads)
+- ⬜ Test on the SELPHY: printer and iPad on the same 2.4 GHz Wi-Fi; check the trim and the cut position
+- ⬜ Decide who taps Print (staff or visitor) and whether to limit prints per session
 
 ## M7 — Administration ⬜
 Admin authentication, frame/background/sponsor management, lighting

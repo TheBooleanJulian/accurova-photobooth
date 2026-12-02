@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { deliveryLink, deliveryQrSvg } from '../../features/delivery/qr';
 import { loadHistory, removeHistory, type HistoryEntry } from '../../features/history/history';
+import { PrintControl } from './PrintControl';
 import { api } from '../../services/api';
 import { KioskButton, Title, type KioskContext } from './ui';
 
@@ -97,6 +98,14 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
           <KioskButton variant="secondary" onClick={() => setSelected(null)}>
             {t('history.back')}
           </KioskButton>
+        )}
+        {selected && (
+          <PrintControl
+            template={template}
+            frameId={selected.frameId ?? null}
+            t={t}
+            photo={async () => (await fetch(api.downloadUrl(selected.token))).blob()}
+          />
         )}
         <KioskButton onClick={onClose}>{t('history.close')}</KioskButton>
       </div>
