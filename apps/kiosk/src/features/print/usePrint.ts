@@ -16,7 +16,7 @@ export function usePrint(template: TemplateConfig, frameId: string | null | unde
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const print = useCallback(
-    async (photo: Blob | (() => Promise<Blob>)) => {
+    async (photo: Blob | (() => Promise<Blob>), sheets = 1) => {
       if (!settings) return;
       setBusy(true);
       setFailed(false);
@@ -30,7 +30,7 @@ export function usePrint(template: TemplateConfig, frameId: string | null | unde
           safeMarginMm: settings.safeMarginMm,
         });
         setBusy(false);
-        await printImage(sheet, settings.paper);
+        await printImage(sheet, settings.paper, sheets);
       } catch {
         setFailed(true);
       } finally {

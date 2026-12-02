@@ -76,5 +76,6 @@
   "idle.continue": "I'm still here",
   "print.button": "Print",
   "print.preparing": "Preparing print…",
-  "print.failed": "Printing didn't work. Please ask a member of staff."
+  "print.failed": "Printing didn't work. Please ask a member of staff.",
+  "print.sheets": "{n} × 4R ({strips} strips)"
 }

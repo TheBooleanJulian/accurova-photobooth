@@ -76,5 +76,6 @@
   "idle.continue": "我还在",
   "print.button": "打印",
   "print.preparing": "正在准备打印…",
-  "print.failed": "打印失败，请联系工作人员。"
+  "print.failed": "打印失败，请联系工作人员。",
+  "print.sheets": "{n} 张 4R（{strips} 条）"
 }

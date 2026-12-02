@@ -39,6 +39,7 @@ export const DEFAULT_STRINGS: LocaleStrings = {
   "camera.starting": "Starting the camera…",
   "camera.retry": "Try again",
   "camera.shot": "Photo {n} of {total}",
+  "print.sheets": "{n} × 4R ({strips} strips)",
   "print.button": "Print",
   "print.preparing": "Preparing print…",
   "print.failed": "Printing didn't work. Please ask a member of staff.",

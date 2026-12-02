@@ -48,8 +48,8 @@ export async function buildPrintSheet(photo: Blob, spec: PrintSheetSpec): Promis
 const STYLE_ID = 'photobooth-print-style';
 const ROOT_ID = 'photobooth-print-root';
 
-/** Opens the system print dialog with only `sheet` on a page of the given paper size. */
-export async function printImage(sheet: Blob, paper: { widthMm: number; heightMm: number }): Promise<void> {
+/** Opens the system print dialog with `sheets` copies of `sheet`, one per page of the given paper size. */
+export async function printImage(sheet: Blob, paper: { widthMm: number; heightMm: number }, sheets = 1): Promise<void> {
   let style = document.getElementById(STYLE_ID);
   if (!style) {
     style = document.createElement('style');
@@ -62,20 +62,24 @@ export async function printImage(sheet: Blob, paper: { widthMm: number; heightMm
       @page { size: ${paper.widthMm}mm ${paper.heightMm}mm; margin: 0; }
       html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
       body > *:not(#${ROOT_ID}) { display: none !important; }
-      #${ROOT_ID} { display: block !important; width: ${paper.widthMm}mm; height: ${paper.heightMm}mm; }
-      #${ROOT_ID} img { display: block; width: 100%; height: 100%; object-fit: contain; }
+      #${ROOT_ID} { display: block !important; }
+      #${ROOT_ID} img { display: block; width: ${paper.widthMm}mm; height: ${paper.heightMm}mm; object-fit: contain; break-after: page; page-break-after: always; }
+      #${ROOT_ID} img:last-child { break-after: auto; page-break-after: auto; }
     }`;
 
   document.getElementById(ROOT_ID)?.remove();
   const root = document.createElement('div');
   root.id = ROOT_ID;
-  const img = document.createElement('img');
   const url = URL.createObjectURL(sheet);
-  img.src = url;
-  root.appendChild(img);
+  const pages = Array.from({ length: Math.max(1, Math.min(20, Math.round(sheets))) }, () => {
+    const img = document.createElement('img');
+    img.src = url;
+    root.appendChild(img);
+    return img;
+  });
   document.body.appendChild(root);
   try {
-    await img.decode();
+    await Promise.all(pages.map((img) => img.decode()));
     window.print();
   } finally {
     // Safari's print() returns once the sheet is dismissed; keep the image a moment longer to be safe.

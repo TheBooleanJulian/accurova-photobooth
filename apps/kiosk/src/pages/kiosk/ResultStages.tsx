@@ -6,7 +6,7 @@ import { PipelineError, runPipeline, type PipelineStep } from '../../features/pr
 import { ON_DEVICE, cutout } from '../../features/segmentation/onDevice';
 import { ApiError, api } from '../../services/api';
 import { playSuccess } from '../../features/sound/sfx';
-import { usePrint } from '../../features/print/usePrint';
+import { PrintControl } from './PrintControl';
 import { KioskButton, Screen, Spinner, Title, type KioskContext } from './ui';
 
 export function BackgroundStage({ ctx }: { ctx: KioskContext }) {
@@ -166,11 +166,6 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
   const token = session.delivery?.token ?? '';
   const [qr, setQr] = useState('');
   const [localUrl, setLocalUrl] = useState<string | null>(null);
-  const printer = usePrint(template, session.frameId ?? template.defaultFrameId);
-  const printPhoto = () =>
-    void printer.print(
-      finalImage ?? (async () => (await fetch(api.downloadUrl(token))).blob()),
-    );
 
   useEffect(() => playSuccess(), []);
 
@@ -208,15 +203,15 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
           <p className="text-xl leading-snug opacity-75">{t('result.expiry')}</p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-5">
-        {printer.available && (
-          <KioskButton variant="secondary" onClick={printPhoto} disabled={printer.busy}>
-            {printer.busy ? t('print.preparing') : t('print.button')}
-          </KioskButton>
-        )}
+      <div className="flex flex-wrap items-center justify-center gap-8">
+        <PrintControl
+          template={template}
+          frameId={session.frameId ?? template.defaultFrameId}
+          t={t}
+          photo={finalImage ?? (async () => (await fetch(api.downloadUrl(token))).blob())}
+        />
         <KioskButton onClick={() => send({ type: 'DONE' })}>{t('result.done')}</KioskButton>
       </div>
-      {printer.failed && <p className="text-xl opacity-80">{t('print.failed')}</p>}
     </Screen>
   );
 }

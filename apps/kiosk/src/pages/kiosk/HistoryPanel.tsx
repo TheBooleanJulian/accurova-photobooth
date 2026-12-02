@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { deliveryLink, deliveryQrSvg } from '../../features/delivery/qr';
 import { loadHistory, removeHistory, type HistoryEntry } from '../../features/history/history';
-import { usePrint } from '../../features/print/usePrint';
+import { PrintControl } from './PrintControl';
 import { api } from '../../services/api';
 import { KioskButton, Title, type KioskContext } from './ui';
 
@@ -15,7 +15,6 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
   const [selected, setSelected] = useState<HistoryEntry | null>(null);
   const [qr, setQr] = useState('');
   const [touched, setTouched] = useState(0);
-  const printer = usePrint(template, selected?.frameId ?? null);
 
   useEffect(() => {
     const timer = setTimeout(onClose, IDLE_CLOSE_MS);
@@ -100,14 +99,13 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
             {t('history.back')}
           </KioskButton>
         )}
-        {selected && printer.available && (
-          <KioskButton
-            variant="secondary"
-            disabled={printer.busy}
-            onClick={() => void printer.print(async () => (await fetch(api.downloadUrl(selected.token))).blob())}
-          >
-            {printer.busy ? t('print.preparing') : t('print.button')}
-          </KioskButton>
+        {selected && (
+          <PrintControl
+            template={template}
+            frameId={selected.frameId ?? null}
+            t={t}
+            photo={async () => (await fetch(api.downloadUrl(selected.token))).blob()}
+          />
         )}
         <KioskButton onClick={onClose}>{t('history.close')}</KioskButton>
       </div>
