@@ -77,12 +77,24 @@ describe('session machine', () => {
     const strip = initialSession('lrdt', 'en');
     const stripEvents = toProcessing.map((e) => (e.type === 'SELECT_FRAME' ? { ...e, frameId: 'strip', shotCount: 2 } : e));
     const afterFirst = run(stripEvents, strip);
-    expect(afterFirst).toMatchObject({ stage: 'camera', shots: [capture], capture: null });
+    // The second photo gets its own backdrop choice; the first one stays selected.
+    expect(afterFirst).toMatchObject({
+      stage: 'background',
+      shots: [capture],
+      shotBackgrounds: ['marina-bay-sands'],
+      backgroundId: 'marina-bay-sands',
+      capture: null,
+    });
+    expect(transition(afterFirst, { type: 'BACK' })).toBe(afterFirst); // no changing the frame mid-strip
+    const second = run([{ type: 'SELECT_BACKGROUND', backgroundId: 'merlion' }, { type: 'CONFIRM_BACKGROUND' }], afterFirst);
+    expect(second).toMatchObject({ stage: 'camera', shots: [capture] });
+    // Going back from the camera keeps the first photo.
+    expect(transition(second, { type: 'BACK' })).toMatchObject({ stage: 'background', shots: [capture] });
     // A retake of the second shot keeps the first.
-    const retaken = run([{ type: 'CAPTURED', capture }, { type: 'RETAKE' }], afterFirst);
+    const retaken = run([{ type: 'CAPTURED', capture }, { type: 'RETAKE' }], second);
     expect(retaken).toMatchObject({ stage: 'camera', shots: [capture], retakes: 1 });
     const done = run([{ type: 'CAPTURED', capture }, { type: 'CONFIRM_PHOTO' }], retaken);
-    expect(done).toMatchObject({ stage: 'processing', shots: [capture, capture] });
+    expect(done).toMatchObject({ stage: 'processing', shots: [capture, capture], shotBackgrounds: ['marina-bay-sands', 'merlion'] });
     // A failed strip that needs a retake starts all shots again.
     const failed = transition(done, { type: 'FAILED', error: { code: 'no-subject', retryable: false, retake: true } });
     expect(transition(failed, { type: 'RETAKE' })).toMatchObject({ stage: 'camera', shots: [] });

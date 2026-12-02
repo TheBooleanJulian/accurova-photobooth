@@ -149,6 +149,7 @@ export function createSessionStore(options: SessionStoreOptions): StoreApi<Sessi
               frameId: saved.frameId ?? null,
               shotCount: saved.shotCount ?? 1,
               shots: saved.shots ?? [],
+              shotBackgrounds: saved.shotBackgrounds ?? [],
             };
             const image = await persistence.loadImage();
             const shots = (await persistence.loadShots?.()) ?? [];

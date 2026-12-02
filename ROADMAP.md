@@ -67,6 +67,13 @@ Full kiosk flow, EN/中文, QR code + download page, auto reset.
 - ✅ End-to-end test of the whole visitor flow in CI (fake camera, mock segmenter)
 - ⬜ Supabase and R2 verified against real services
 
+## Printing ⬜ (needed for the actual event, after the pre-trial)
+- ⬜ Print the 1:3 photo strip (2×6 in, 600×1800 px at 300 dpi) **twice, side by side on one
+  4R sheet** (4×6 in, 1200×1800 px at 300 dpi), then cut by hand along the centre line:
+  one sheet gives two strips
+- ⬜ Print layout: a thin cut guide on the centre line, no scaling or cropping of the strip
+- ⬜ How the iPad sends the job to the printer (AirPrint, or a print server) is not decided yet
+
 ## M7 — Administration ⬜
 Admin authentication, frame/background/sponsor management, lighting
 calibration, health, kiosk reset.

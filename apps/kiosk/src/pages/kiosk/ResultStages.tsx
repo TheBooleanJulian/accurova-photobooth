@@ -21,7 +21,9 @@ export function BackgroundStage({ ctx }: { ctx: KioskContext }) {
 
   return (
     <Screen className="justify-between gap-6">
-      <Title>{t('background.title')}</Title>
+      <Title>
+        {session.shotCount > 1 ? t('background.shotTitle', { n: session.shots.length + 1 }) : t('background.title')}
+      </Title>
       <div className="grid min-h-0 w-full max-w-4xl flex-1 grid-cols-3 content-center gap-4 overflow-y-auto p-1">
         {backgrounds.map((background) => {
           const selected = background.id === session.backgroundId;
@@ -50,9 +52,11 @@ export function BackgroundStage({ ctx }: { ctx: KioskContext }) {
         })}
       </div>
       <div className="flex flex-wrap justify-center gap-5">
-        <KioskButton variant="secondary" onClick={() => send({ type: 'BACK' })}>
-          {t('background.back')}
-        </KioskButton>
+        {session.shots.length === 0 && (
+          <KioskButton variant="secondary" onClick={() => send({ type: 'BACK' })}>
+            {t('background.back')}
+          </KioskButton>
+        )}
         <KioskButton onClick={() => send({ type: 'CONFIRM_BACKGROUND' })} disabled={!session.backgroundId}>
           {t('background.confirm')}
         </KioskButton>
@@ -91,6 +95,7 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
         frame,
         capture,
         captures,
+        backgrounds: session.shotBackgrounds.map((id) => resolveBackground(template, id)),
         sessionId: sessionIdRef.current,
         signal: controller.signal,
         onProgress: setStep,
@@ -122,7 +127,7 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
       });
     return () => controller.abort();
     // The pipeline restarts only when a failure is cleared (RETRY) or its inputs change.
-  }, [failed, capture, captures, template, frame, session.backgroundId, send, assetUrl, onFinal]);
+  }, [failed, capture, captures, template, frame, session.backgroundId, session.shotBackgrounds, send, assetUrl, onFinal]);
 
   if (session.error) {
     const { code, retryable, retake } = session.error;

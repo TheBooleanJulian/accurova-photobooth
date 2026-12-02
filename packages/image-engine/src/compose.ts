@@ -35,8 +35,12 @@ export interface SponsorLayer {
 /** One visitor photo in one window (photo strips have several). */
 export interface CompositeShot {
   window: Rect;
-  foreground: Drawable;
-  subjectBox: SubjectBox;
+  /** Absent: the window shows only its backdrop (a shot not taken yet). */
+  foreground?: Drawable;
+  subjectBox?: SubjectBox;
+  /** This window's own backdrop; defaults to the input's. */
+  background?: Drawable;
+  composition?: Composition;
 }
 
 export interface CompositeInput {
@@ -83,6 +87,7 @@ export function drawComposite(ctx: Context2D, input: CompositeInput): CompositeR
     const placement = drawShot(ctx, input, shot, layers);
     first ??= placement;
   }
+  if (!first) throw new Error('A composite needs at least one visitor');
 
   ctx.drawImage(frame.source, 0, 0, output.width, output.height);
   layers.push('frame');
@@ -93,20 +98,31 @@ export function drawComposite(ctx: Context2D, input: CompositeInput): CompositeR
     layers.push(`sponsor:${sponsor.id}`);
   }
 
-  return { placement: first!, layers, subjectUpscale: first!.scale };
+  return { placement: first, layers, subjectUpscale: first.scale };
 }
 
-/** Background, shadow and visitor for one window, clipped to it. */
-function drawShot(ctx: Context2D, input: CompositeInput, shot: CompositeShot, layers: string[]): SubjectPlacement {
-  const { background } = input;
+/** Background, shadow and visitor for one window, clipped to it. Null when the window has no visitor yet. */
+function drawShot(ctx: Context2D, input: CompositeInput, shot: CompositeShot, layers: string[]): SubjectPlacement | null {
+  const background = shot.background ?? input.background;
   const { window, foreground } = shot;
+  if (!foreground || !shot.subjectBox) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(window.x, window.y, window.width, window.height);
+    ctx.clip();
+    const crop = coverCrop(background, window);
+    ctx.drawImage(background.source, crop.x, crop.y, crop.width, crop.height, window.x, window.y, window.width, window.height);
+    layers.push('background');
+    ctx.restore();
+    return null;
+  }
   // With a window composition the visitor is placed against the window itself.
   const placement = placeSubject({
     foreground,
     subjectBox: shot.subjectBox,
     background: input.windowComposition ? { width: window.width, height: window.height } : background,
     window,
-    composition: input.windowComposition ?? input.composition,
+    composition: input.windowComposition ?? shot.composition ?? input.composition,
   });
 
   ctx.save();
