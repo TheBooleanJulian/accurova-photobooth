@@ -127,7 +127,8 @@ export class FrameRegistry {
   constructor(
     private readonly template: Pick<TemplateConfig, 'frames' | 'defaultFrameId'>,
     private readonly engine: Pick<FrameEngine, 'load'>,
-    private readonly output: Size,
+    /** Output size, fixed or per frame (frames may differ in aspect ratio). */
+    private readonly output: Size | ((frame: FrameConfig) => Size),
   ) {}
 
   list(): FrameConfig[] {
@@ -147,7 +148,8 @@ export class FrameRegistry {
     if (!config) {
       throw new FrameError(frameId, { ok: false, errors: ['No such frame in this template.'], warnings: [] });
     }
-    const loaded = await this.engine.load(config, this.output); // throws without touching `active`
+    const output = typeof this.output === 'function' ? this.output(config) : this.output;
+    const loaded = await this.engine.load(config, output); // throws without touching `active`
     this.active = loaded;
     return loaded;
   }

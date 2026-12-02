@@ -5,7 +5,7 @@ import type { CaptureRecord, SessionStage } from '@accurova/shared-types';
  * screens send events, this decides the next state. Invalid events are
  * ignored, so a double tap or a late callback can never skip a step.
  *
- *   welcome → instructions → background → (camera ⇄ review) × shotCount → processing → result → complete
+ *   welcome → instructions → frame → background → (camera ⇄ review) × shotCount → processing → result → complete
  *
  * The backdrop is chosen before the camera so the camera can preview the visitor on it.
  */
@@ -35,7 +35,9 @@ export interface SessionState {
   startedAt: number | null;
   /** Facts about the capture under review. The image itself is stored separately. */
   capture: CaptureRecord | null;
-  /** How many photos this session takes (one per frame window). */
+  /** The frame the visitor chose; null until chosen. */
+  frameId: string | null;
+  /** How many photos this session takes (one per window of the chosen frame). */
   shotCount: number;
   /** Confirmed shots so far, in window order. Images are stored separately. */
   shots: CaptureRecord[];
@@ -56,6 +58,8 @@ export type SessionEvent =
   | { type: 'CAPTURED'; capture: CaptureRecord }
   | { type: 'RETAKE' }
   | { type: 'CONFIRM_PHOTO' }
+  | { type: 'SELECT_FRAME'; frameId: string; shotCount: number }
+  | { type: 'CONFIRM_FRAME' }
   | { type: 'SELECT_BACKGROUND'; backgroundId: string }
   | { type: 'CONFIRM_BACKGROUND' }
   | { type: 'SESSION_CREATED'; sessionId: string }
@@ -73,6 +77,7 @@ export function initialSession(templateId: string, locale: string, shotCount = 1
     locale,
     startedAt: null,
     capture: null,
+    frameId: null,
     shotCount,
     shots: [],
     retakes: 0,
@@ -104,8 +109,16 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
       return state;
 
     case 'instructions':
-      if (event.type === 'READY') return { ...state, stage: 'background' };
+      if (event.type === 'READY') return { ...state, stage: 'frame' };
       if (event.type === 'BACK') return { ...state, stage: 'welcome', startedAt: null };
+      return state;
+
+    case 'frame':
+      if (event.type === 'SELECT_FRAME') {
+        return { ...state, frameId: event.frameId, shotCount: Math.max(1, event.shotCount) };
+      }
+      if (event.type === 'CONFIRM_FRAME' && state.frameId) return { ...state, stage: 'background' };
+      if (event.type === 'BACK') return { ...state, stage: 'instructions' };
       return state;
 
     case 'camera':
@@ -128,7 +141,7 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
     case 'background':
       if (event.type === 'SELECT_BACKGROUND') return { ...state, backgroundId: event.backgroundId };
       if (event.type === 'CONFIRM_BACKGROUND' && state.backgroundId) return { ...state, stage: 'camera', error: null };
-      if (event.type === 'BACK') return { ...state, stage: 'instructions' };
+      if (event.type === 'BACK') return { ...state, stage: 'frame' };
       return state;
 
     case 'processing':
@@ -182,7 +195,7 @@ export function resumeSession(saved: SessionState, context: ResumeContext): Sess
   }
   if (saved.stage === 'instructions' || saved.stage === 'camera') return { ...saved, error: null };
 
-  if (saved.stage === 'background') return { ...discardPhoto(saved), error: null };
+  if (saved.stage === 'background' || saved.stage === 'frame') return { ...discardPhoto(saved), error: null };
   // review and processing need their photographs.
   const needsImages = saved.stage === 'review' ? saved.capture !== null : saved.shots.length > 0;
   if (!needsImages || !context.hasCaptureImage) {

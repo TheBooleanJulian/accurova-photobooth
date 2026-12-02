@@ -52,8 +52,15 @@ def main() -> int:
         start.click()
         page.get_by_role("button", name="I'm ready").click()
 
+        # Choose a frame: the two-photo strip is the default.
+        expect(page.get_by_text("Choose your photo frame")).to_be_visible(timeout=15_000)
+        expect(page.get_by_role("button", name="Photo strip")).to_have_attribute(
+            "aria-pressed", "true", timeout=15_000
+        )
+        page.get_by_role("button", name="Continue").click()
+
         # Choose a backdrop first (the camera previews it), then survive a Safari-style reload.
-        choice = page.get_by_role("button", name="Peranakan shophouse street")
+        choice = page.get_by_role("button", name="Chinatown heritage street")
         choice.click()
         page.reload()
         expect(choice).to_have_attribute("aria-pressed", "true", timeout=15_000)

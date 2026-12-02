@@ -3,7 +3,7 @@ import type { TemplateConfig } from '@accurova/template-engine';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { selectableBackgrounds } from '../features/backgrounds/BackgroundLibrary';
-import { renderFinalImage, templateOutputSize } from '../features/compositing/Compositor';
+import { frameOutputSize, renderFinalImage } from '../features/compositing/Compositor';
 import { drawTestSubject, subjectFromCutout, type TestSubject } from '../features/compositing/testSubject';
 import { FrameEngine, FrameError, FrameRegistry, type LoadedFrame } from '../features/frames';
 import { templateRegistry } from '../features/templates/registry';
@@ -63,7 +63,7 @@ export function ComposePreviewPage() {
       .then(async (loaded) => {
         if (cancelled) return;
         const engine = new FrameEngine((path) => templateRegistry.assetUrl(loaded.id, path));
-        registryRef.current = new FrameRegistry(loaded, engine, templateOutputSize(loaded));
+        registryRef.current = new FrameRegistry(loaded, engine, (frame) => frameOutputSize(loaded, frame));
         setTemplate(loaded);
         setBackgroundId(selectableBackgrounds(loaded)[0]?.id ?? '');
         setFrameId(loaded.defaultFrameId);

@@ -3,7 +3,10 @@
   "id": "little-red-dot-tours",
   "name": "Little Red Dot Tours",
   "defaultLocale": "en",
-  "locales": ["en", "zh-CN"],
+  "locales": [
+    "en",
+    "zh-CN"
+  ],
   "branding": {
     "logo": "branding/lrdt-logo.svg",
     "tagline": "YOUR SINGAPORE STORY",
@@ -25,99 +28,146 @@
       "belowMinimumPolicy": "warn"
     },
     "setup": {
-      "cameraHeightCm": [100, 120],
-      "subjectDistanceM": [2.5, 3]
+      "cameraHeightCm": [
+        100,
+        120
+      ],
+      "subjectDistanceM": [
+        2.5,
+        3
+      ]
     }
   },
   "backgrounds": [
     {
       "id": "marina-bay-sands",
-      "name": "Marina Bay Sands",
+      "name": "Marina Bay skyline",
       "category": "landmark",
       "description": "Skyline view across the bay.",
-      "image": "backgrounds/marina-bay-sands-placeholder.svg",
-      "thumbnail": "backgrounds/marina-bay-sands-placeholder.svg",
-      "aspectRatio": "9:16",
-      "composition": { "subjectAnchorX": 0.5, "subjectAnchorY": 0.88, "subjectScale": 0.72, "horizonY": 0.6 },
+      "image": "backgrounds/marina-bay-sands.jpg",
+      "thumbnail": "backgrounds/marina-bay-sands-thumb.jpg",
+      "aspectRatio": "3:4",
+      "composition": {
+        "subjectAnchorX": 0.5,
+        "subjectAnchorY": 0.88,
+        "subjectScale": 0.72,
+        "horizonY": 0.6
+      },
       "displayOrder": 1,
       "enabled": true,
-      "placeholder": true
+      "placeholder": true,
+      "licence": "Public domain, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Singapore_Skyline_at_Night_with_Blue_Sky.JPG"
     },
     {
       "id": "gardens-by-the-bay",
       "name": "Gardens by the Bay",
       "category": "landmark",
       "description": "Supertree Grove.",
-      "image": "backgrounds/gardens-by-the-bay-placeholder.svg",
-      "thumbnail": "backgrounds/gardens-by-the-bay-placeholder.svg",
-      "aspectRatio": "9:16",
-      "composition": { "subjectAnchorX": 0.5, "subjectAnchorY": 0.88, "subjectScale": 0.72, "horizonY": 0.62 },
+      "image": "backgrounds/gardens-by-the-bay.jpg",
+      "thumbnail": "backgrounds/gardens-by-the-bay-thumb.jpg",
+      "aspectRatio": "3:4",
+      "composition": {
+        "subjectAnchorX": 0.5,
+        "subjectAnchorY": 0.88,
+        "subjectScale": 0.72,
+        "horizonY": 0.62
+      },
       "displayOrder": 2,
       "enabled": true,
-      "placeholder": true
+      "placeholder": true,
+      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:20190819_Gardens_by_the_Bay_Supertree_Grove-5.jpg"
     },
     {
       "id": "merlion-marina-bay",
-      "name": "Merlion / Marina Bay",
+      "name": "Merlion Park",
       "category": "landmark",
       "description": "Merlion Park waterfront.",
-      "image": "backgrounds/merlion-marina-bay-placeholder.svg",
-      "thumbnail": "backgrounds/merlion-marina-bay-placeholder.svg",
-      "aspectRatio": "9:16",
-      "composition": { "subjectAnchorX": 0.42, "subjectAnchorY": 0.88, "subjectScale": 0.7, "horizonY": 0.58 },
+      "image": "backgrounds/merlion-marina-bay.jpg",
+      "thumbnail": "backgrounds/merlion-marina-bay-thumb.jpg",
+      "aspectRatio": "3:4",
+      "composition": {
+        "subjectAnchorX": 0.42,
+        "subjectAnchorY": 0.88,
+        "subjectScale": 0.7,
+        "horizonY": 0.58
+      },
       "displayOrder": 3,
       "enabled": true,
-      "placeholder": true
+      "placeholder": true,
+      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Merlion_Singapore_2018.tif"
     },
     {
       "id": "peranakan-shophouses",
-      "name": "Peranakan shophouse street",
+      "name": "Kampong Glam (Sultan Mosque)",
       "category": "heritage",
       "description": "Pastel shophouse terrace.",
-      "image": "backgrounds/peranakan-shophouses-placeholder.svg",
-      "thumbnail": "backgrounds/peranakan-shophouses-placeholder.svg",
-      "aspectRatio": "9:16",
-      "composition": { "subjectAnchorX": 0.5, "subjectAnchorY": 0.9, "subjectScale": 0.76, "horizonY": 0.66 },
+      "image": "backgrounds/peranakan-shophouses.jpg",
+      "thumbnail": "backgrounds/peranakan-shophouses-thumb.jpg",
+      "aspectRatio": "3:4",
+      "composition": {
+        "subjectAnchorX": 0.5,
+        "subjectAnchorY": 0.9,
+        "subjectScale": 0.76,
+        "horizonY": 0.66
+      },
       "displayOrder": 4,
       "enabled": true,
-      "placeholder": true
+      "placeholder": true,
+      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Masjid_Sultan_Singapore.JPG"
     },
     {
       "id": "chinatown-heritage",
       "name": "Chinatown heritage street",
       "category": "heritage",
       "description": "Lantern-lined heritage street.",
-      "image": "backgrounds/chinatown-heritage-placeholder.svg",
-      "thumbnail": "backgrounds/chinatown-heritage-placeholder.svg",
-      "aspectRatio": "9:16",
-      "composition": { "subjectAnchorX": 0.5, "subjectAnchorY": 0.9, "subjectScale": 0.76, "horizonY": 0.66 },
+      "image": "backgrounds/chinatown-heritage.jpg",
+      "thumbnail": "backgrounds/chinatown-heritage-thumb.jpg",
+      "aspectRatio": "3:4",
+      "composition": {
+        "subjectAnchorX": 0.5,
+        "subjectAnchorY": 0.9,
+        "subjectScale": 0.76,
+        "horizonY": 0.66
+      },
       "displayOrder": 5,
       "enabled": true,
-      "placeholder": true
+      "placeholder": true,
+      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Trengganu_Street_and_Ba_Dao_Guan_restaurant,_Chinatown,_Singapore_-_20130329.jpg"
     },
     {
       "id": "heritage-architecture",
-      "name": "Singapore heritage architecture",
+      "name": "The Fullerton heritage building",
       "category": "heritage",
       "description": "Colonial-era civic architecture.",
-      "image": "backgrounds/heritage-architecture-placeholder.svg",
-      "thumbnail": "backgrounds/heritage-architecture-placeholder.svg",
-      "aspectRatio": "9:16",
-      "composition": { "subjectAnchorX": 0.5, "subjectAnchorY": 0.89, "subjectScale": 0.74, "horizonY": 0.64 },
+      "image": "backgrounds/heritage-architecture.jpg",
+      "thumbnail": "backgrounds/heritage-architecture-thumb.jpg",
+      "aspectRatio": "3:4",
+      "composition": {
+        "subjectAnchorX": 0.5,
+        "subjectAnchorY": 0.89,
+        "subjectScale": 0.74,
+        "horizonY": 0.64
+      },
       "displayOrder": 6,
       "enabled": true,
-      "placeholder": true
+      "placeholder": true,
+      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:20190819_The_Fullerton_Hotel_Singapore-1.jpg"
     }
   ],
   "frames": [
     {
       "id": "lrdt-standard-frame",
-      "name": "Little Red Dot Tours Standard Frame",
+      "name": "Little Red Dot Tours classic (1 photo)",
       "version": "1.1.0",
       "asset": "frames/lrdt-standard-frame.svg",
       "format": "svg",
       "targetAspectRatio": "9:16",
-      "photoWindow": { "x": 0.0407, "y": 0.1146, "width": 0.9185, "height": 0.7448 },
+      "photoWindow": {
+        "x": 0.0407,
+        "y": 0.1146,
+        "width": 0.9185,
+        "height": 0.7448
+      },
       "branding": {
         "brandName": "Little Red Dot Tours",
         "showBrandLogo": true,
@@ -125,18 +175,16 @@
       },
       "sponsorSlots": [
         {
-          "id": "sponsor-primary",
-          "position": "bottom-left",
-          "asset": "sponsors/primary-placeholder.svg",
+          "id": "sponsor-accurova-placeholder",
+          "position": "bottom-center",
+          "asset": "sponsors/accurova-placeholder.png",
           "enabled": true,
-          "box": { "x": 0.0833, "y": 0.8802, "width": 0.3148, "height": 0.0625 }
-        },
-        {
-          "id": "sponsor-secondary",
-          "position": "bottom-right",
-          "asset": "sponsors/secondary-placeholder.svg",
-          "enabled": true,
-          "box": { "x": 0.6019, "y": 0.8802, "width": 0.3148, "height": 0.0625 }
+          "box": {
+            "x": 0.25,
+            "y": 0.8802,
+            "width": 0.5,
+            "height": 0.0625
+          }
         }
       ],
       "placeholder": true
@@ -148,12 +196,31 @@
       "asset": "frames/lrdt-strip-frame.png",
       "format": "png",
       "targetAspectRatio": "1:3",
-      "photoWindow": { "x": 0.0456, "y": 0.1773, "width": 0.9075, "height": 0.2767 },
+      "photoWindow": {
+        "x": 0.0456,
+        "y": 0.1773,
+        "width": 0.9075,
+        "height": 0.2767
+      },
       "photoWindows": [
-        { "x": 0.0456, "y": 0.1773, "width": 0.9075, "height": 0.2767 },
-        { "x": 0.0456, "y": 0.494, "width": 0.9075, "height": 0.2767 }
+        {
+          "x": 0.0456,
+          "y": 0.1773,
+          "width": 0.9075,
+          "height": 0.2767
+        },
+        {
+          "x": 0.0456,
+          "y": 0.494,
+          "width": 0.9075,
+          "height": 0.2767
+        }
       ],
-      "windowComposition": { "subjectAnchorX": 0.5, "subjectAnchorY": 0.99, "subjectScale": 0.94 },
+      "windowComposition": {
+        "subjectAnchorX": 0.5,
+        "subjectAnchorY": 0.99,
+        "subjectScale": 0.94
+      },
       "branding": {
         "brandName": "Little Red Dot Tours",
         "showBrandLogo": true,
@@ -162,17 +229,27 @@
       "sponsorSlots": [
         {
           "id": "lrdt-logo",
-          "position": "top-center",
+          "position": "bottom-center",
           "asset": "branding/lrdt-logo.svg",
           "enabled": true,
-          "box": { "x": 0.2, "y": 0.0806, "width": 0.6, "height": 0.0506 }
+          "box": {
+            "x": 0.2,
+            "y": 0.0806,
+            "width": 0.6,
+            "height": 0.0506
+          }
         },
         {
           "id": "sponsor-accurova-placeholder",
           "position": "bottom-center",
           "asset": "sponsors/accurova-placeholder.png",
           "enabled": true,
-          "box": { "x": 0.12, "y": 0.9415, "width": 0.76, "height": 0.042 }
+          "box": {
+            "x": 0.12,
+            "y": 0.9415,
+            "width": 0.76,
+            "height": 0.042
+          }
         }
       ]
     }

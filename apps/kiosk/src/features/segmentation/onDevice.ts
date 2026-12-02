@@ -20,6 +20,8 @@ const MODEL_URL =
 
 /** Longest edge the model sees. Larger is slower and barely sharper (the model is 256 px). */
 const WORK_EDGE = 1024;
+/** Longest edge of a cut-out. Final images are 2172 px tall; more only costs tablet memory. */
+const CUTOUT_EDGE = 1800;
 
 type Segmenter = import('@mediapipe/tasks-vision').ImageSegmenter;
 const segmenters: Partial<Record<'IMAGE' | 'VIDEO', Promise<Segmenter>>> = {};
@@ -125,28 +127,44 @@ export async function removeBackground(capture: Blob): Promise<Cutout> {
   const alphaCanvas = canvas(maskW, maskH);
   alphaCanvas.getContext('2d')!.putImageData(alpha, 0, 0);
 
-  // Full-resolution cutout: the photo, kept only where the (smoothly upscaled) mask is opaque.
-  const out = canvas(width, height);
+  // The cut-out: the photo, kept only where the (smoothly upscaled) mask is opaque.
+  const k = Math.min(1, CUTOUT_EDGE / Math.max(width, height));
+  const ow = Math.round(width * k);
+  const oh = Math.round(height * k);
+  const out = canvas(ow, oh);
   const ctx = out.getContext('2d')!;
-  ctx.drawImage(bitmap, 0, 0);
-  ctx.globalCompositeOperation = 'destination-in';
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(alphaCanvas, 0, 0, width, height);
+  ctx.drawImage(bitmap, 0, 0, ow, oh);
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(alphaCanvas, 0, 0, ow, oh);
   ctx.globalCompositeOperation = 'source-over';
   bitmap.close();
 
-  const sx = width / maskW;
-  const sy = height / maskH;
+  const sx = ow / maskW;
+  const sy = oh / maskH;
   return {
-    foreground: { source: out, width, height },
+    foreground: { source: out, width: ow, height: oh },
     subjectBox: [
       Math.floor(box[0] * sx),
       Math.floor(box[1] * sy),
-      Math.min(width, Math.ceil(box[2] * sx)),
-      Math.min(height, Math.ceil(box[3] * sy)),
+      Math.min(ow, Math.ceil(box[2] * sx)),
+      Math.min(oh, Math.ceil(box[3] * sy)),
     ],
   };
+}
+
+const cutouts = new WeakMap<Blob, Promise<Cutout>>();
+
+/** removeBackground, done once per photo: the review screen and processing share the result. */
+export function cutout(capture: Blob): Promise<Cutout> {
+  let pending = cutouts.get(capture);
+  if (!pending) {
+    pending = removeBackground(capture);
+    cutouts.set(capture, pending);
+    pending.catch(() => cutouts.delete(capture));
+  }
+  return pending;
 }
 
 /**

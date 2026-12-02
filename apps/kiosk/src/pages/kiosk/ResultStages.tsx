@@ -3,8 +3,9 @@ import { resolveBackground, selectableBackgrounds } from '../../features/backgro
 import { renderFinalImage } from '../../features/compositing/Compositor';
 import { deliveryLink, deliveryQrSvg } from '../../features/delivery/qr';
 import { PipelineError, runPipeline, type PipelineStep } from '../../features/processing/pipeline';
-import { ON_DEVICE, removeBackground } from '../../features/segmentation/onDevice';
+import { ON_DEVICE, cutout } from '../../features/segmentation/onDevice';
 import { ApiError, api } from '../../services/api';
+import { playSuccess } from '../../features/sound/sfx';
 import { KioskButton, Screen, Spinner, Title, type KioskContext } from './ui';
 
 export function BackgroundStage({ ctx }: { ctx: KioskContext }) {
@@ -24,6 +25,7 @@ export function BackgroundStage({ ctx }: { ctx: KioskContext }) {
       <div className="grid min-h-0 w-full max-w-4xl flex-1 grid-cols-3 content-center gap-4 overflow-y-auto p-1">
         {backgrounds.map((background) => {
           const selected = background.id === session.backgroundId;
+          const label = t(`background.name.${background.id}`) || background.name;
           return (
             <button
               key={background.id}
@@ -36,12 +38,12 @@ export function BackgroundStage({ ctx }: { ctx: KioskContext }) {
             >
               <img
                 src={assetUrl(background.thumbnail)}
-                alt={background.name}
+                alt={label}
                 className="aspect-[3/4] w-full object-cover"
                 loading="lazy"
               />
               <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-3 pt-8 pb-3 text-lg font-medium text-white">
-                {background.name}
+                {label}
               </span>
             </button>
           );
@@ -102,7 +104,7 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
           return { source: bitmap, width: bitmap.width, height: bitmap.height };
         },
         render: (request) => renderFinalImage(request, { assetUrl }),
-        segmentLocally: ON_DEVICE ? removeBackground : undefined,
+        segmentLocally: ON_DEVICE ? cutout : undefined,
       },
     )
       .then((result) => {
@@ -158,6 +160,8 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
   const token = session.delivery?.token ?? '';
   const [qr, setQr] = useState('');
   const [localUrl, setLocalUrl] = useState<string | null>(null);
+
+  useEffect(() => playSuccess(), []);
 
   useEffect(() => {
     if (!token) return;

@@ -2,21 +2,24 @@ import { TemplateLoadError, type LocaleStrings, type TemplateConfig } from '@acc
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useStore, type StoreApi } from 'zustand';
-import { templateOutputSize } from '../../features/compositing/Compositor';
-import { FrameEngine, FrameError, FrameRegistry, type LoadedFrame } from '../../features/frames';
+import { frameOutputSize } from '../../features/compositing/Compositor';
+import { addHistory } from '../../features/history/history';
+import { unlockSound } from '../../features/sound/sfx';
+import { FrameEngine, FrameError, type LoadedFrame } from '../../features/frames';
 import { createTranslate } from '../../features/i18n/strings';
 import { IdleTimer, watchActivity } from '../../features/kiosk/IdleTimer';
 import { WakeLockController } from '../../features/kiosk/WakeLock';
 import { isBusy, type SessionEvent } from '../../features/session/sessionMachine';
 import { createSessionStore, type SessionStore } from '../../features/session/sessionStore';
 import { templateRegistry } from '../../features/templates/registry';
-import { CameraStage, InstructionsStage, ReviewStage, WelcomeStage } from './CaptureStages';
+import { CameraStage, FrameStage, InstructionsStage, ReviewStage, WelcomeStage } from './CaptureStages';
 import { BackgroundStage, CompleteStage, ProcessingStage, ResultStage } from './ResultStages';
 import { themeStyle, type KioskContext } from './ui';
 
 interface Booth {
   template: TemplateConfig;
-  frame: LoadedFrame;
+  /** Every usable frame; the template's default first. */
+  frames: LoadedFrame[];
   store: StoreApi<SessionStore>;
 }
 
@@ -32,15 +35,24 @@ function useBooth(templateId: string) {
     (async () => {
       const template = await templateRegistry.load(templateId);
       const engine = new FrameEngine((path) => templateRegistry.assetUrl(template.id, path));
-      // Validate the frame now, so broken artwork is caught before anyone queues up.
-      const frame = await new FrameRegistry(template, engine, templateOutputSize(template)).activate();
+      // Validate every frame now, so broken artwork is caught before anyone queues up.
+      // A broken extra frame is left out; a broken default frame stops the booth.
+      const frames: LoadedFrame[] = [];
+      for (const config of template.frames) {
+        try {
+          frames.push(await engine.load(config, frameOutputSize(template, config)));
+        } catch (error) {
+          if (config.id === template.defaultFrameId) throw error;
+        }
+      }
+      frames.sort((a, b) => Number(b.config.id === template.defaultFrameId) - Number(a.config.id === template.defaultFrameId));
       const store = createSessionStore({
         templateId: template.id,
         defaultLocale: template.defaultLocale,
-        shotCount: frame.windows.length,
+        shotCount: frames[0]!.windows.length,
       });
       await store.getState().hydrate();
-      if (!cancelled) setBooth({ template, frame, store });
+      if (!cancelled) setBooth({ template, frames, store });
     })().catch((error: Error) => {
       if (cancelled) return;
       const details =
@@ -79,7 +91,7 @@ export function KioskPage() {
   return <Kiosk key={booth.template.id} {...booth} />;
 }
 
-function Kiosk({ template, frame, store }: Booth) {
+function Kiosk({ template, frames, store }: Booth) {
   const session = useStore(store, (state) => state.session);
   const captureImage = useStore(store, (state) => state.captureImage);
   const shotImages = useStore(store, (state) => state.shotImages);
@@ -135,7 +147,14 @@ function Kiosk({ template, frame, store }: Booth) {
     if (session.stage === 'welcome') setFinalImage(null);
   }, [session.stage]);
 
-  const ctx: KioskContext = { template, frame, t, session, store, send, assetUrl };
+  // Remember delivered photos so the welcome screen can show them again.
+  const delivered = session.delivery;
+  useEffect(() => {
+    if (delivered) addHistory(template.id, { token: delivered.token, expiresAt: delivered.expiresAt, at: Date.now() });
+  }, [delivered, template.id]);
+
+  const frame = frames.find((f) => f.config.id === session.frameId) ?? frames[0]!;
+  const ctx: KioskContext = { template, frame, frames, t, session, store, send, assetUrl };
 
   return (
     <main
@@ -143,11 +162,14 @@ function Kiosk({ template, frame, store }: Booth) {
       style={themeStyle(template)}
       className="h-full w-full touch-manipulation overflow-hidden select-none"
       onContextMenu={(event) => event.preventDefault()}
+      // Safari only plays audio after a tap; every tap unlocks it (cheap when already running).
+      onPointerDown={unlockSound}
     >
       {session.stage === 'welcome' && <WelcomeStage ctx={ctx} onLocale={(locale) => send({ type: 'SET_LOCALE', locale })} />}
       {session.stage === 'instructions' && <InstructionsStage ctx={ctx} />}
+      {session.stage === 'frame' && <FrameStage ctx={ctx} />}
       {session.stage === 'camera' && <CameraStage ctx={ctx} />}
-      {session.stage === 'review' && <ReviewStage ctx={ctx} image={captureImage} />}
+      {session.stage === 'review' && <ReviewStage ctx={ctx} image={captureImage} shots={shotImages} />}
       {session.stage === 'background' && <BackgroundStage ctx={ctx} />}
       {session.stage === 'processing' && (
         <ProcessingStage ctx={ctx} capture={shotImages[0] ?? null} captures={shotImages} onFinal={setFinalImage} />

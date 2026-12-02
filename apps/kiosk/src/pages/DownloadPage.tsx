@@ -136,7 +136,7 @@ export function DownloadPage() {
       <p className="text-sm opacity-70">{t('download.expires').replace('{time}', expires)}</p>
       {template?.branding.photographyCredit && (
         <p className="mt-auto pt-4 text-xs tracking-widest uppercase opacity-50">
-          {template.branding.photographyCredit}
+          {strings['download.credit'] || template.branding.photographyCredit}
         </p>
       )}
     </main>

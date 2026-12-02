@@ -19,7 +19,15 @@ import {
 
 const templateDir = join(dirname(fileURLToPath(import.meta.url)), '../../../../../../templates/little-red-dot-tours');
 const template = templateSchema.parse(JSON.parse(readFileSync(join(templateDir, 'template.json'), 'utf8')));
-const frame = template.frames[0]!;
+// The shipped single-photo frame, with fixed fixture sponsor slots so these tests
+// exercise the engine rather than whichever sponsors the client has this week.
+const frame: FrameConfig = {
+  ...template.frames[0]!,
+  sponsorSlots: [
+    { id: 'sponsor-primary', position: 'bottom-left', asset: 'sponsors/primary-placeholder.svg', enabled: true, box: { x: 0.0833, y: 0.8802, width: 0.3148, height: 0.0625 } },
+    { id: 'sponsor-secondary', position: 'bottom-right', asset: 'sponsors/secondary-placeholder.svg', enabled: true, box: { x: 0.6019, y: 0.8802, width: 0.3148, height: 0.0625 } },
+  ],
+};
 const frameSvg = readFileSync(join(templateDir, frame.asset), 'utf8');
 const output = { width: 1080, height: 1920 };
 
