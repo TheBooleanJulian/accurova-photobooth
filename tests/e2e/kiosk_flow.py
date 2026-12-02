@@ -62,6 +62,8 @@ def main() -> int:
         # Choose a backdrop first (the camera previews it), then survive a Safari-style reload.
         choice = page.get_by_role("button", name="Chinatown heritage street")
         choice.click()
+        expect(choice).to_have_attribute("aria-pressed", "true")
+        page.wait_for_timeout(500)  # the session is saved to IndexedDB asynchronously
         page.reload()
         expect(choice).to_have_attribute("aria-pressed", "true", timeout=15_000)
         shot("2-background")
