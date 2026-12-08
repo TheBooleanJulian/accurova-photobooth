@@ -3,7 +3,7 @@
   "welcome.tagline": "您的新加坡故事",
   "welcome.start": "开始",
   "welcome.language": "语言",
-  "welcome.privacy": "我们只拍摄一张照片用于制作您的纪念照，照片将在 24 小时后自动删除。无需注册或提供个人资料。",
+  "welcome.privacy": "我们为您拍照制作纪念照，下载链接 24 小时内有效。使用本拍照亭即表示您同意 Accurova 与 Little Red Dot Tours 保留您的照片并用于宣传。如需删除，请发邮件至 juliancheung@accurova.com。",
   "instructions.title": "准备好了吗",
   "instructions.stand": "请站在标记处，距离屏幕约 3 米。",
   "instructions.fullBody": "请确保从头到脚都在画面内。",
@@ -77,5 +77,6 @@
   "print.button": "打印",
   "print.preparing": "正在准备打印…",
   "print.failed": "打印失败，请联系工作人员。",
-  "print.sheets": "{n} 张 4R（{strips} 条）"
+  "print.sheets": "{n} 张 4R（{strips} 条）",
+  "download.publicity": "Accurova 与 Little Red Dot Tours 可能将此照片用于宣传。如需删除，请将本页链接发送至 juliancheung@accurova.com。"
 }

@@ -10,7 +10,7 @@ export const DEFAULT_STRINGS: LocaleStrings = {
   "welcome.tagline": "",
   "welcome.start": "Start",
   "welcome.language": "Language",
-  "welcome.privacy": "We take one photo to make your souvenir. It is deleted automatically after 24 hours. No account or personal details needed.",
+  "welcome.privacy": "We take your photo to make your souvenir. Your download link works for 24 hours. No account or personal details needed.",
   "instructions.title": "Get ready",
   "instructions.stand": "Stand on the marker, about 3 metres from the screen.",
   "instructions.fullBody": "Make sure we can see you from head to toe.",

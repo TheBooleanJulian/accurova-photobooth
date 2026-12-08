@@ -8,7 +8,9 @@ Nothing here is applied automatically. Each needs an account you control.
 2. Add a lifecycle rule deleting objects under `results/` after 2 days. This is a
    backstop: the API deletes at 24 hours (`python -m app.retention`), the rule
    catches anything it misses. In the dashboard: bucket → Settings → Object
-   lifecycle rules. `r2/lifecycle.json` records the intended rule.
+   lifecycle rules. `r2/lifecycle.json` records the intended rule. Keep it
+   scoped to `results/`: `publicity/` holds photos kept for publicity under the
+   booth notice and must not expire.
 3. Create an R2 API token with **Object Read & Write**, scoped to that bucket only.
 4. Give the API these variables:
    `PHOTOBOOTH_STORAGE_BACKEND=r2`, `PHOTOBOOTH_R2_ACCOUNT_ID`,
