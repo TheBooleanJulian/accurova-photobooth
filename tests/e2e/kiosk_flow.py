@@ -60,7 +60,7 @@ def main() -> int:
         page.get_by_role("button", name="Continue").click()
 
         # Choose a backdrop first (the camera previews it), then survive a Safari-style reload.
-        choice = page.get_by_role("button", name="Chinatown heritage street")
+        choice = page.get_by_role("button", name="Emerald Hill shophouse row")
         choice.click()
         expect(choice).to_have_attribute("aria-pressed", "true")
         page.wait_for_timeout(500)  # the session is saved to IndexedDB asynchronously
@@ -86,7 +86,7 @@ def main() -> int:
 
         # Shot 2 of the photo strip gets its own backdrop.
         expect(page.get_by_text("Choose the backdrop for photo 2")).to_be_visible(timeout=15_000)
-        page.get_by_role("button", name="Merlion Park").click()
+        page.get_by_role("button", name="Peranakan Place").click()
         page.get_by_role("button", name="Continue").click()
         expect(page.get_by_text("Photo 2 of 2")).to_be_visible(timeout=15_000)
         expect(take).to_be_enabled(timeout=15_000)
