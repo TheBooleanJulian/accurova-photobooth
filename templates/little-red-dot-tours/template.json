@@ -40,69 +40,69 @@
   },
   "backgrounds": [
     {
-      "id": "marina-bay-sands",
-      "name": "Marina Bay skyline",
-      "category": "landmark",
-      "description": "Skyline view across the bay.",
-      "image": "backgrounds/marina-bay-sands.jpg",
-      "thumbnail": "backgrounds/marina-bay-sands-thumb.jpg",
+      "id": "peranakan-place",
+      "name": "Peranakan Place",
+      "category": "heritage",
+      "description": "Pastel corner shophouse on Emerald Hill.",
+      "image": "backgrounds/peranakan-place.jpg",
+      "thumbnail": "backgrounds/peranakan-place-thumb.jpg",
       "aspectRatio": "3:4",
       "composition": {
         "subjectAnchorX": 0.5,
-        "subjectAnchorY": 0.88,
-        "subjectScale": 0.72,
-        "horizonY": 0.6
+        "subjectAnchorY": 0.9,
+        "subjectScale": 0.76,
+        "horizonY": 0.66
       },
       "displayOrder": 1,
       "enabled": true,
-      "placeholder": true,
-      "licence": "Public domain, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Singapore_Skyline_at_Night_with_Blue_Sky.JPG"
+      "placeholder": false,
+      "licence": "Photograph by Accurova. All rights reserved."
     },
     {
-      "id": "gardens-by-the-bay",
-      "name": "Gardens by the Bay",
-      "category": "landmark",
-      "description": "Supertree Grove.",
-      "image": "backgrounds/gardens-by-the-bay.jpg",
-      "thumbnail": "backgrounds/gardens-by-the-bay-thumb.jpg",
+      "id": "emerald-hill-pink-terrace",
+      "name": "Emerald Hill pink terrace",
+      "category": "heritage",
+      "description": "Lanterns, tiles and a carved timber door.",
+      "image": "backgrounds/emerald-hill-pink-terrace.jpg",
+      "thumbnail": "backgrounds/emerald-hill-pink-terrace-thumb.jpg",
       "aspectRatio": "3:4",
       "composition": {
         "subjectAnchorX": 0.5,
-        "subjectAnchorY": 0.88,
-        "subjectScale": 0.72,
-        "horizonY": 0.62
+        "subjectAnchorY": 0.9,
+        "subjectScale": 0.76,
+        "horizonY": 0.66
       },
       "displayOrder": 2,
       "enabled": true,
-      "placeholder": true,
-      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:20190819_Gardens_by_the_Bay_Supertree_Grove-5.jpg"
+      "placeholder": false,
+      "licence": "Photograph by Accurova. All rights reserved."
     },
     {
-      "id": "merlion-marina-bay",
-      "name": "Merlion Park",
-      "category": "landmark",
-      "description": "Merlion Park waterfront.",
-      "image": "backgrounds/merlion-marina-bay.jpg",
-      "thumbnail": "backgrounds/merlion-marina-bay-thumb.jpg",
+      "id": "emerald-hill-carved-door",
+      "name": "Emerald Hill carved pintu pagar",
+      "category": "heritage",
+      "description": "Carved half-doors under a gilded name board.",
+      "image": "backgrounds/emerald-hill-carved-door.jpg",
+      "thumbnail": "backgrounds/emerald-hill-carved-door-thumb.jpg",
       "aspectRatio": "3:4",
       "composition": {
-        "subjectAnchorX": 0.42,
-        "subjectAnchorY": 0.88,
-        "subjectScale": 0.7,
-        "horizonY": 0.58
+        "subjectAnchorX": 0.5,
+        "subjectAnchorY": 0.9,
+        "subjectScale": 0.76,
+        "horizonY": 0.66
       },
       "displayOrder": 3,
       "enabled": true,
-      "placeholder": true,
-      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Merlion_Singapore_2018.tif"
+      "placeholder": false,
+      "licence": "Photograph by Accurova. All rights reserved."
     },
     {
-      "id": "peranakan-shophouses",
-      "name": "Kampong Glam (Sultan Mosque)",
+      "id": "emerald-hill-shophouse-row",
+      "name": "Emerald Hill shophouse row",
       "category": "heritage",
-      "description": "Pastel shophouse terrace.",
-      "image": "backgrounds/peranakan-shophouses.jpg",
-      "thumbnail": "backgrounds/peranakan-shophouses-thumb.jpg",
+      "description": "Shophouses with red lanterns, city towers behind.",
+      "image": "backgrounds/emerald-hill-shophouse-row.jpg",
+      "thumbnail": "backgrounds/emerald-hill-shophouse-row-thumb.jpg",
       "aspectRatio": "3:4",
       "composition": {
         "subjectAnchorX": 0.5,
@@ -112,16 +112,35 @@
       },
       "displayOrder": 4,
       "enabled": true,
-      "placeholder": true,
-      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Masjid_Sultan_Singapore.JPG"
+      "placeholder": false,
+      "licence": "Photograph by Accurova. All rights reserved."
     },
     {
-      "id": "chinatown-heritage",
-      "name": "Chinatown heritage street",
+      "id": "emerald-hill-nyonya-statue",
+      "name": "Nyonya sculpture, Emerald Hill",
       "category": "heritage",
-      "description": "Lantern-lined heritage street.",
-      "image": "backgrounds/chinatown-heritage.jpg",
-      "thumbnail": "backgrounds/chinatown-heritage-thumb.jpg",
+      "description": "Bronze nyonya beside a pastel half-door.",
+      "image": "backgrounds/emerald-hill-nyonya-statue.jpg",
+      "thumbnail": "backgrounds/emerald-hill-nyonya-statue-thumb.jpg",
+      "aspectRatio": "3:4",
+      "composition": {
+        "subjectAnchorX": 0.72,
+        "subjectAnchorY": 0.9,
+        "subjectScale": 0.76,
+        "horizonY": 0.66
+      },
+      "displayOrder": 5,
+      "enabled": true,
+      "placeholder": false,
+      "licence": "Photograph by Accurova. All rights reserved."
+    },
+    {
+      "id": "emerald-hill-terrace-house",
+      "name": "Emerald Hill terrace house",
+      "category": "heritage",
+      "description": "Ornate white terrace house with a tiled gate.",
+      "image": "backgrounds/emerald-hill-terrace-house.jpg",
+      "thumbnail": "backgrounds/emerald-hill-terrace-house-thumb.jpg",
       "aspectRatio": "3:4",
       "composition": {
         "subjectAnchorX": 0.5,
@@ -129,29 +148,10 @@
         "subjectScale": 0.76,
         "horizonY": 0.66
       },
-      "displayOrder": 5,
-      "enabled": true,
-      "placeholder": true,
-      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Trengganu_Street_and_Ba_Dao_Guan_restaurant,_Chinatown,_Singapore_-_20130329.jpg"
-    },
-    {
-      "id": "heritage-architecture",
-      "name": "The Fullerton heritage building",
-      "category": "heritage",
-      "description": "Colonial-era civic architecture.",
-      "image": "backgrounds/heritage-architecture.jpg",
-      "thumbnail": "backgrounds/heritage-architecture-thumb.jpg",
-      "aspectRatio": "3:4",
-      "composition": {
-        "subjectAnchorX": 0.5,
-        "subjectAnchorY": 0.89,
-        "subjectScale": 0.74,
-        "horizonY": 0.64
-      },
       "displayOrder": 6,
       "enabled": true,
-      "placeholder": true,
-      "licence": "CC0, Wikimedia Commons: https://commons.wikimedia.org/wiki/File:20190819_The_Fullerton_Hotel_Singapore-1.jpg"
+      "placeholder": false,
+      "licence": "Photograph by Accurova. All rights reserved."
     }
   ],
   "frames": [
