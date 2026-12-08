@@ -254,16 +254,17 @@ describe('backgrounds', () => {
   it('offers enabled backgrounds in display order and resolves selections safely', () => {
     const shuffled = {
       backgrounds: [
-        { ...template.backgrounds[2]!, displayOrder: 1 },
+        { ...template.backgrounds[2]!, displayOrder: 1, placeholder: true },
         { ...template.backgrounds[0]!, displayOrder: 3, enabled: false },
         { ...template.backgrounds[1]!, displayOrder: 0, placeholder: false },
       ],
     };
-    expect(selectableBackgrounds(shuffled).map((b) => b.id)).toEqual(['gardens-by-the-bay', 'merlion-marina-bay']);
-    expect(resolveBackground(shuffled, 'merlion-marina-bay').id).toBe('merlion-marina-bay');
-    expect(resolveBackground(shuffled, 'marina-bay-sands').id).toBe('gardens-by-the-bay'); // disabled -> fallback
-    expect(resolveBackground(shuffled, null).id).toBe('gardens-by-the-bay');
-    expect(placeholderBackgrounds(shuffled).map((b) => b.id)).toEqual(['merlion-marina-bay']);
+    const [first, second, third] = template.backgrounds.map((b) => b.id);
+    expect(selectableBackgrounds(shuffled).map((b) => b.id)).toEqual([second, third]);
+    expect(resolveBackground(shuffled, third!).id).toBe(third);
+    expect(resolveBackground(shuffled, first!).id).toBe(second); // disabled -> fallback
+    expect(resolveBackground(shuffled, null).id).toBe(second);
+    expect(placeholderBackgrounds(shuffled).map((b) => b.id)).toEqual([third]);
     expect(() => resolveBackground({ backgrounds: [] }, 'x')).toThrow(/no enabled background/);
   });
 });

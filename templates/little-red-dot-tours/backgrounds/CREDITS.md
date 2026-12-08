@@ -1,11 +1,11 @@
-# Demo backdrop credits
+# Backdrop credits
 
-Demo backdrops for the pre-trial (2026-12-02), to be replaced with Accurova photographs.
-All are public domain or CC0, from Wikimedia Commons; cropped to 3:4 portrait.
+All backdrops are Accurova photographs taken on Emerald Hill, Singapore (December 2026).
+All rights reserved; used here for Little Red Dot Tours. Cropped to 3:4 portrait (1200×1600, thumbnails 450×600).
 
-- `marina-bay-sands.jpg`: Marina Bay skyline. Public domain. Source: https://commons.wikimedia.org/wiki/File:Singapore_Skyline_at_Night_with_Blue_Sky.JPG
-- `gardens-by-the-bay.jpg`: Gardens by the Bay. CC0. Source: https://commons.wikimedia.org/wiki/File:20190819_Gardens_by_the_Bay_Supertree_Grove-5.jpg
-- `merlion-marina-bay.jpg`: Merlion Park. CC0. Source: https://commons.wikimedia.org/wiki/File:Merlion_Singapore_2018.tif
-- `peranakan-shophouses.jpg`: Kampong Glam (Sultan Mosque). CC0. Source: https://commons.wikimedia.org/wiki/File:Masjid_Sultan_Singapore.JPG
-- `chinatown-heritage.jpg`: Chinatown heritage street. CC0. Source: https://commons.wikimedia.org/wiki/File:Trengganu_Street_and_Ba_Dao_Guan_restaurant,_Chinatown,_Singapore_-_20130329.jpg
-- `heritage-architecture.jpg`: The Fullerton heritage building. CC0. Source: https://commons.wikimedia.org/wiki/File:20190819_The_Fullerton_Hotel_Singapore-1.jpg
+- `peranakan-place.jpg`: Peranakan Place.
+- `emerald-hill-pink-terrace.jpg`: Emerald Hill pink terrace.
+- `emerald-hill-carved-door.jpg`: Emerald Hill carved pintu pagar.
+- `emerald-hill-shophouse-row.jpg`: Emerald Hill shophouse row.
+- `emerald-hill-nyonya-statue.jpg`: Nyonya sculpture, Emerald Hill.
+- `emerald-hill-terrace-house.jpg`: Emerald Hill terrace house.
