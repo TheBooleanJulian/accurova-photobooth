@@ -5,10 +5,19 @@
 // JPEG in R2 and serve it back through an expiring download token. This
 // implements the subset of the FastAPI contract (docs/API_REFERENCE.md) that
 // the kiosk and the /d/<token> page call. Everything else is static assets.
+//
+// Publicity copies (2026-12-08): the booth notice tells visitors that using it
+// lets Accurova and Little Red Dot Tours keep their photo for publicity. Each
+// result is also stored at publicity/<Singapore date>/<publicityKey>.jpg, which
+// the results/ lifecycle rule does not touch. publicityKey is derived from the
+// download token, so a removal request quoting the link finds the file
+// (see docs/PRIVACY.md). The visitor's link still expires after LINK_HOURS.
 
 const LINK_HOURS = 24;
 const MAX_BYTES = 25 * 1024 * 1024;
 const TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
+const NOTICE_VERSION = '2026-12-08';
+const SGT_OFFSET_MS = 8 * 3600 * 1000;
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -38,6 +47,21 @@ function jpegSize(bytes) {
   return null;
 }
 
+/** First 32 hex characters of SHA-256(token): names the publicity copy without exposing the link. */
+async function publicityKey(token) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+}
+
+async function storePublicityCopy(env, token, bytes, meta) {
+  const now = new Date();
+  const day = new Date(now.getTime() + SGT_OFFSET_MS).toISOString().slice(0, 10);
+  await env.RESULTS.put(`publicity/${day}/${await publicityKey(token)}.jpg`, bytes, {
+    httpMetadata: { contentType: 'image/jpeg' },
+    customMetadata: { ...meta, createdAt: now.toISOString(), noticeVersion: NOTICE_VERSION },
+  });
+}
+
 async function createSession(request) {
   const body = await request.json().catch(() => ({}));
   const templateId = typeof body.templateId === 'string' ? body.templateId.slice(0, 80) : '';
@@ -60,6 +84,12 @@ async function storeResult(request, env, sessionId) {
     httpMetadata: { contentType: 'image/jpeg' },
     customMetadata: { sessionId, expiresAt, width: String(size.width), height: String(size.height) },
   });
+  try {
+    // The visitor's download must not fail because the publicity copy did.
+    await storePublicityCopy(env, token, bytes, { sessionId, width: String(size.width), height: String(size.height) });
+  } catch (error) {
+    console.error('publicity copy failed', error);
+  }
   const imageUrl = `/api/download/${token}`;
   return json({
     sessionId,

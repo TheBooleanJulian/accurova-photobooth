@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Delivery Worker keeps a publicity copy of every final photo under `publicity/`
+  for Accurova and Little Red Dot Tours; the visitor's link still expires after
+  24 hours. The booth notice and download page say so and give the removal
+  contact. `scripts/publicity-key.mjs` finds a copy from a download link.
+
 ## 0.1.0 — 2026-11-11
 
 ### Added

@@ -84,7 +84,7 @@ switches on with environment variables; Supabase is schema-only so far.
 
 | Service | What to create | Needed from |
 | --- | --- | --- |
-| Cloudflare R2 | Bucket `accurova-photobooth` (private). Lifecycle rule: delete objects after 2 days as a backstop to the app's 24-hour deletion. An API token scoped to that bucket. | M6 |
+| Cloudflare R2 | Bucket `accurova-photobooth` (private). Lifecycle rule: delete objects under `results/` after 2 days as a backstop to the app's 24-hour deletion. Do not widen it to the whole bucket: `publicity/` holds the copies kept for publicity (see `PRIVACY.md`). An API token scoped to that bucket. | M6 |
 | Supabase | A project in the Singapore region. Keep the URL and service-role key. Schema arrives with M6. | M6 |
 | GPU inference | An account with a provider that can host BiRefNet or an equivalent. Check cold-start time and whether an instance can be kept warm during events. | M3 |
 | Domain | Optional subdomain for the kiosk and one for download links. | M6 |
