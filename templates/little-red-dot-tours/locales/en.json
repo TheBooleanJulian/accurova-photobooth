@@ -3,7 +3,7 @@
   "welcome.tagline": "Your Singapore Story",
   "welcome.start": "Start",
   "welcome.language": "Language",
-  "welcome.privacy": "We take one photo to make your souvenir. It is deleted automatically after 24 hours. No account or personal details needed.",
+  "welcome.privacy": "We take your photo to make your souvenir. Your download link works for 24 hours. By using this booth, you agree that Accurova and Little Red Dot Tours may keep your photo and use it in their publicity. To have it removed, email juliancheung@accurova.com.",
   "instructions.title": "Get ready",
   "instructions.stand": "Stand on the marker, about 3 metres from the screen.",
   "instructions.fullBody": "Make sure we can see you from head to toe.",
@@ -77,5 +77,6 @@
   "print.button": "Print",
   "print.preparing": "Preparing print…",
   "print.failed": "Printing didn't work. Please ask a member of staff.",
-  "print.sheets": "{n} × 4R ({strips} strips)"
+  "print.sheets": "{n} × 4R ({strips} strips)",
+  "download.publicity": "Accurova and Little Red Dot Tours may use this photo in their publicity. To have it removed, email juliancheung@accurova.com with this page's link."
 }
