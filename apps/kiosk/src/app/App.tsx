@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { AdminPage } from '../pages/AdminPage';
 import { CameraDiagnosticsPage } from '../pages/CameraDiagnosticsPage';
 import { ComposePreviewPage } from '../pages/ComposePreviewPage';
 import { DiagnosticsReportPage } from '../pages/DiagnosticsReportPage';
@@ -16,7 +17,7 @@ export function App() {
       <Route path="/" element={<HomePage />} />
       <Route path="/kiosk/:templateId" element={<KioskPage />} />
       <Route path="/d/:token" element={<DownloadPage />} />
-      <Route path="/admin" element={<Navigate to="/admin/diagnostics" replace />} />
+      <Route path="/admin" element={<AdminPage />} />
       <Route path="/admin/diagnostics" element={<CameraDiagnosticsPage />} />
       <Route path="/admin/compose" element={<ComposePreviewPage />} />
       <Route path="/admin/report" element={<DiagnosticsReportPage />} />
