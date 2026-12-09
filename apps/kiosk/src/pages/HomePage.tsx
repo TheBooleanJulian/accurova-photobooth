@@ -51,18 +51,11 @@ export function HomePage() {
       <section>
         <h2 className="mb-3 text-sm tracking-widest text-muted uppercase">Administration</h2>
         <Link
-          to="/admin/diagnostics"
+          to="/admin"
           className="flex min-h-16 items-center justify-between rounded-xl border border-accent/60 bg-panel px-5 text-lg"
         >
-          <span>Camera diagnostics</span>
-          <span className="font-mono text-sm text-muted">/admin/diagnostics</span>
-        </Link>
-        <Link
-          to="/admin/compose"
-          className="mt-3 flex min-h-16 items-center justify-between rounded-xl border border-line bg-panel px-5 text-lg"
-        >
-          <span>Composite preview</span>
-          <span className="font-mono text-sm text-muted">/admin/compose</span>
+          <span>Admin</span>
+          <span className="font-mono text-sm text-muted">/admin</span>
         </Link>
       </section>
     </main>
