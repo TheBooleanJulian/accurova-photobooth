@@ -11,3 +11,5 @@ __pycache__/
 *.pyc
 services/api/data/
 .wrangler/
+# Google Drive / Windows folder metadata, never commit
+desktop.ini
