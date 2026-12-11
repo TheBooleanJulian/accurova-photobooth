@@ -17,6 +17,7 @@ import { renderFinalImage } from '../../features/compositing/Compositor';
 import { ON_DEVICE, cutout, drawLivePreview, liveWork, loadSegmenter } from '../../features/segmentation/onDevice';
 import { playShutter, playTick } from '../../features/sound/sfx';
 import { HistoryPanel } from './HistoryPanel';
+import { FloatingLogo, WelcomeBackdrop } from './WelcomeAmbience';
 import { KioskButton, PositioningGuide, Screen, Spinner, Title, type KioskContext } from './ui';
 
 /** Formats the API accepts as an original capture. Anything else falls back to a stream frame. */
@@ -33,8 +34,9 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
     void loadSegmenter('VIDEO').catch(() => undefined);
   }, []);
   return (
-    <Screen className="justify-between">
-      <div className="flex w-full items-center justify-between gap-3">
+    <Screen className="relative isolate justify-between overflow-hidden">
+      <WelcomeBackdrop />
+      <div className="relative flex w-full items-center justify-between gap-3">
         {/* Always shown, so staff can find earlier photos; the panel says when there are none yet. */}
         <button
           type="button"
@@ -61,14 +63,14 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
       </div>
       </div>
 
-      <div className="flex flex-col items-center gap-14">
-        <img src={assetUrl(template.branding.logo)} alt={template.name} className="w-[min(78vw,36rem)]" />
-        <KioskButton onClick={() => send({ type: 'START', at: Date.now() })} className="min-h-24 min-w-72 text-3xl">
+      <div className="relative flex flex-col items-center gap-14">
+        <FloatingLogo src={assetUrl(template.branding.logo)} alt={template.name} />
+        <KioskButton onClick={() => send({ type: 'START', at: Date.now() })} className="k-pulse min-h-24 min-w-72 text-3xl">
           {t('welcome.start')}
         </KioskButton>
       </div>
 
-      <div className="flex flex-col items-center gap-4">
+      <div className="relative flex flex-col items-center gap-4">
         <p className="max-w-2xl text-base leading-relaxed opacity-70">{t('welcome.privacy')}</p>
       </div>
       {showHistory && <HistoryPanel ctx={ctx} onClose={closeHistory} />}

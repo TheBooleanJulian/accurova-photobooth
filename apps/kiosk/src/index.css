@@ -35,3 +35,89 @@ select {
   font: inherit;
   touch-action: manipulation;
 }
+
+/* ---- Welcome screen ambience (WelcomeAmbience.tsx). Transform/opacity only. ---- */
+.k-glow {
+  position: absolute;
+  width: 70vmax;
+  height: 70vmax;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--k-primary) 9%, transparent) 0%, transparent 65%);
+  will-change: transform;
+}
+.k-glow-a {
+  top: -30vmax;
+  left: -25vmax;
+  animation: k-drift-a 26s ease-in-out infinite alternate;
+}
+.k-glow-b {
+  bottom: -35vmax;
+  right: -25vmax;
+  animation: k-drift-b 32s ease-in-out infinite alternate;
+}
+@keyframes k-drift-a {
+  to { transform: translate(12vmax, 8vmax) scale(1.08); }
+}
+@keyframes k-drift-b {
+  to { transform: translate(-10vmax, -6vmax) scale(1.12); }
+}
+
+.k-rise {
+  position: absolute;
+  bottom: -40px;
+  animation-name: k-rise;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+@keyframes k-rise {
+  0% { transform: translateY(0); opacity: 0; }
+  10% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(-110vh); opacity: 0; }
+}
+.k-sway {
+  display: block;
+  opacity: var(--k-particle-opacity);
+  animation: k-sway ease-in-out infinite alternate;
+}
+@keyframes k-sway {
+  from { transform: translateX(-14px); }
+  to { transform: translateX(14px); }
+}
+.k-dot { border-radius: 50%; background: var(--k-primary); }
+.k-ring { border-radius: 50%; border: 2px solid var(--k-primary); }
+.k-spark {
+  background: var(--k-primary);
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+}
+
+.k-float { animation: k-float 7s ease-in-out infinite; will-change: transform; }
+@keyframes k-float {
+  0%, 100% { transform: translateY(0) rotate(-0.5deg); }
+  50% { transform: translateY(-12px) rotate(0.5deg); }
+}
+.k-sheen {
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  background: linear-gradient(105deg, transparent 42%, rgb(255 255 255 / 0.32) 50%, transparent 58%);
+  background-size: 300% 100%;
+  animation: k-sheen 9s ease-in-out infinite;
+}
+@keyframes k-sheen {
+  0%, 70% { background-position: 120% 0; }
+  100% { background-position: -20% 0; }
+}
+
+.k-pulse { animation: k-pulse 2.8s ease-out infinite; }
+@keyframes k-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--k-primary) 45%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 22px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .k-ambience, .k-ambience *, .k-pulse { animation: none !important; }
+  .k-rise { display: none; }
+}
