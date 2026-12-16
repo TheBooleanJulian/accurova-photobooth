@@ -9,7 +9,7 @@ import {
   type SessionState,
 } from './sessionMachine';
 
-/** Where a session survives a reload. The image and the state are stored apart. */
+/** Where a session survives a reload. The images and the state are stored apart. */
 export interface SessionPersistence {
   loadState(): Promise<SessionState | null>;
   saveState(state: SessionState): Promise<void>;
@@ -18,6 +18,9 @@ export interface SessionPersistence {
   /** Confirmed shots of a photo strip. Optional: without it a reload restarts the shots. */
   loadShots?(): Promise<Blob[] | null>;
   saveShots?(images: Blob[]): Promise<void>;
+  /** The composed final photograph, so the result (and printing) survives a reload. */
+  loadFinal?(): Promise<Blob | null>;
+  saveFinal?(image: Blob | null): Promise<void>;
   clear(): Promise<void>;
 }
 
@@ -26,6 +29,7 @@ export function indexedDbPersistence(templateId: string): SessionPersistence {
   const stateKey = `photobooth:${templateId}:session`;
   const imageKey = `photobooth:${templateId}:capture`;
   const shotsKey = `photobooth:${templateId}:shots`;
+  const finalKey = `photobooth:${templateId}:final`;
   return {
     loadState: async () => (await get<SessionState>(stateKey)) ?? null,
     saveState: (state) => set(stateKey, state),
@@ -33,17 +37,25 @@ export function indexedDbPersistence(templateId: string): SessionPersistence {
     saveImage: (image) => (image ? set(imageKey, image) : del(imageKey)),
     loadShots: async () => (await get<Blob[]>(shotsKey)) ?? null,
     saveShots: (images) => (images.length ? set(shotsKey, images) : del(shotsKey)),
+    loadFinal: async () => (await get<Blob>(finalKey)) ?? null,
+    saveFinal: (image) => (image ? set(finalKey, image) : del(finalKey)),
     clear: async () => {
-      await Promise.all([del(stateKey), del(imageKey), del(shotsKey)]);
+      await Promise.all([del(stateKey), del(imageKey), del(shotsKey), del(finalKey)]);
     },
   };
 }
 
-export function memoryPersistence(): SessionPersistence & { state: SessionState | null; image: Blob | null; shots: Blob[] } {
+export function memoryPersistence(): SessionPersistence & {
+  state: SessionState | null;
+  image: Blob | null;
+  shots: Blob[];
+  final: Blob | null;
+} {
   return {
     state: null,
     image: null,
     shots: [],
+    final: null,
     async loadShots() {
       return this.shots;
     },
@@ -62,10 +74,17 @@ export function memoryPersistence(): SessionPersistence & { state: SessionState 
     async saveImage(image) {
       this.image = image;
     },
+    async loadFinal() {
+      return this.final;
+    },
+    async saveFinal(image) {
+      this.final = image;
+    },
     async clear() {
       this.state = null;
       this.image = null;
       this.shots = [];
+      this.final = null;
     },
   };
 }
@@ -78,9 +97,13 @@ export interface SessionStore {
   captureImage: Blob | null;
   /** Confirmed shots, in window order. */
   shotImages: Blob[];
+  /** The composed final photograph, printable before its upload lands. */
+  finalImage: Blob | null;
   send(event: SessionEvent): void;
   /** Records a capture: keeps the original Blob untouched and moves to review. */
   setCapture(image: Blob, record: CaptureRecord): void;
+  /** Records the composed photograph and persists it for reloads and reprints. */
+  setFinal(image: Blob | null): void;
   hydrate(): Promise<void>;
 }
 
@@ -115,7 +138,10 @@ export function createSessionStore(options: SessionStoreOptions): StoreApi<Sessi
       const shotImages = next.shots.length === 0 ? [] : confirmed ? [...current.shotImages, current.captureImage!] : current.shotImages;
       const dropImage = image === undefined && next.capture === null && current.captureImage !== null;
       const captureImage = image !== undefined ? image : dropImage ? null : current.captureImage;
-      setState({ session: next, captureImage, shotImages });
+      // Discarding the photo (retake / back after a failure) discards its final too.
+      const dropFinal = previous.localDeliveryId !== null && next.localDeliveryId === null;
+      const finalImage = dropFinal ? null : current.finalImage;
+      setState({ session: next, captureImage, shotImages, finalImage });
       if (next.stage === 'welcome') {
         safely(persistence.clear());
         return;
@@ -123,6 +149,7 @@ export function createSessionStore(options: SessionStoreOptions): StoreApi<Sessi
       safely(persistence.saveState(next));
       if (image !== undefined || dropImage) safely(persistence.saveImage(captureImage));
       if (shotImages !== current.shotImages && persistence.saveShots) safely(persistence.saveShots(shotImages));
+      if (dropFinal && persistence.saveFinal) safely(persistence.saveFinal(null));
     };
 
     return {
@@ -130,6 +157,7 @@ export function createSessionStore(options: SessionStoreOptions): StoreApi<Sessi
       hydrated: false,
       captureImage: null,
       shotImages: [],
+      finalImage: null,
 
       send(event) {
         apply(transition(getState().session, event));
@@ -138,6 +166,11 @@ export function createSessionStore(options: SessionStoreOptions): StoreApi<Sessi
       setCapture(image, record) {
         const next = transition(getState().session, { type: 'CAPTURED', capture: record });
         if (next !== getState().session) apply(next, image);
+      },
+
+      setFinal(image) {
+        setState({ finalImage: image });
+        if (persistence.saveFinal) safely(persistence.saveFinal(image));
       },
 
       async hydrate() {
@@ -150,20 +183,24 @@ export function createSessionStore(options: SessionStoreOptions): StoreApi<Sessi
               shotCount: saved.shotCount ?? 1,
               shots: saved.shots ?? [],
               shotBackgrounds: saved.shotBackgrounds ?? [],
+              localDeliveryId: saved.localDeliveryId ?? null,
             };
             const image = await persistence.loadImage();
             const shots = (await persistence.loadShots?.()) ?? [];
+            const final = (await persistence.loadFinal?.()) ?? null;
             const imagesPresent =
               withShots.stage === 'review' ? image !== null : shots.length === withShots.shots.length;
             const resumed = resumeSession(withShots, {
               now: now(),
               hasCaptureImage: imagesPresent,
+              hasFinalImage: final !== null,
               maxAgeMs: options.maxAgeMs ?? 15 * 60 * 1000,
             });
             setState({
               session: resumed,
               captureImage: resumed.capture ? image : null,
               shotImages: resumed.shots.length ? shots.slice(0, resumed.shots.length) : [],
+              finalImage: resumed.stage === 'result' ? final : null,
             });
             if (resumed.stage === 'welcome') safely(persistence.clear());
           }

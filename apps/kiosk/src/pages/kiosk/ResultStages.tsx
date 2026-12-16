@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveBackground, selectableBackgrounds } from '../../features/backgrounds/BackgroundLibrary';
 import { renderFinalImage } from '../../features/compositing/Compositor';
 import { deliveryLink, deliveryQrSvg } from '../../features/delivery/qr';
+import { deliveryQueue } from '../../features/delivery/uploadQueue';
+import { useDeliveryStatus } from '../../features/delivery/useUploadQueue';
 import { PipelineError, runPipeline, type PipelineStep } from '../../features/processing/pipeline';
 import { ON_DEVICE, cutout } from '../../features/segmentation/onDevice';
 import { ApiError, api } from '../../services/api';
@@ -111,12 +113,22 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
         },
         render: (request) => renderFinalImage(request, { assetUrl }),
         segmentLocally: ON_DEVICE ? cutout : undefined,
+        // Delivery is queued, never a gate: the photo is persisted here and
+        // the result screen (with Print) opens as soon as it is composed.
+        enqueueDelivery: async (input) => {
+          const record = await deliveryQueue.enqueue(input);
+          return { id: record.id };
+        },
       },
     )
       .then((result) => {
         if (controller.signal.aborted) return;
         onFinal(result.final.blob);
-        send({ type: 'DELIVERED', token: result.delivery.token, expiresAt: result.delivery.expiresAt });
+        if (result.delivery) {
+          send({ type: 'DELIVERED', token: result.delivery.token, expiresAt: result.delivery.expiresAt });
+        } else if (result.localDeliveryId) {
+          send({ type: 'COMPOSED', localDeliveryId: result.localDeliveryId, sessionId: result.sessionId });
+        }
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || (error instanceof ApiError && error.code === 'aborted')) return;
@@ -166,8 +178,24 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
   const token = session.delivery?.token ?? '';
   const [qr, setQr] = useState('');
   const [localUrl, setLocalUrl] = useState<string | null>(null);
+  // The queued upload behind this result, while its token is still on its way.
+  const queued = useDeliveryStatus(session.localDeliveryId);
 
   useEffect(() => playSuccess(), []);
+
+  // Try to deliver right away; the queue also drains on reconnect and on a timer.
+  useEffect(() => {
+    void deliveryQueue.drain(api).catch(() => undefined);
+  }, []);
+
+  // The token landed: swap the placeholder for the real QR code.
+  useEffect(() => {
+    if (!queued?.delivery || session.delivery) return;
+    if (queued.serverSessionId && queued.serverSessionId !== session.sessionId) {
+      send({ type: 'SESSION_CREATED', sessionId: queued.serverSessionId });
+    }
+    send({ type: 'DELIVERED', token: queued.delivery.token, expiresAt: queued.delivery.expiresAt });
+  }, [queued, session.delivery, session.sessionId, send]);
 
   useEffect(() => {
     if (!token) return;
@@ -186,30 +214,45 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
     return () => URL.revokeObjectURL(objectUrl);
   }, [finalImage]);
 
-  // After a reload the rendered image is gone from memory; show the delivered one instead.
+  // After a reload the rendered image is restored from IndexedDB; the
+  // delivered copy is only a fallback for sessions composed before that.
   const imageUrl = localUrl ?? (token ? api.downloadUrl(token) : null);
+  const uploadFailed = !token && queued?.status === 'failed';
 
   return (
     <Screen className="justify-between gap-6">
-      <Title>{t('result.title')}</Title>
+      <Title>{token ? t('result.title') : t('result.readyTitle')}</Title>
       <div className="flex min-h-0 w-full flex-1 items-center justify-center gap-10">
         {imageUrl && <img src={imageUrl} alt="" className="h-full max-w-[55%] rounded-xl object-contain shadow-2xl" />}
         <div className="flex max-w-[38%] flex-col items-center gap-5">
-          {/* Generated locally by the QR library from the delivery link: trusted markup. */}
-          <div
-            className="w-full max-w-72 overflow-hidden rounded-2xl bg-[var(--k-surface)] p-3 shadow-lg [&>svg]:h-auto [&>svg]:w-full"
-            dangerouslySetInnerHTML={{ __html: qr }}
-          />
-          <p className="text-xl leading-snug opacity-75">{t('result.expiry')}</p>
+          {token ? (
+            <>
+              {/* Generated locally by the QR library from the delivery link: trusted markup. */}
+              <div
+                className="w-full max-w-72 overflow-hidden rounded-2xl bg-[var(--k-surface)] p-3 shadow-lg [&>svg]:h-auto [&>svg]:w-full"
+                dangerouslySetInnerHTML={{ __html: qr }}
+              />
+              <p className="text-xl leading-snug opacity-75">{t('result.expiry')}</p>
+            </>
+          ) : (
+            <div className="flex w-full max-w-72 flex-col items-center gap-4 rounded-2xl bg-[var(--k-surface)] p-6 text-center shadow-lg">
+              {!uploadFailed && <Spinner />}
+              <p className="text-xl leading-snug opacity-85" aria-live="polite">
+                {uploadFailed ? t('result.uploadFailed') : t('result.uploadQueued')}
+              </p>
+            </div>
+          )}
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-8">
-        <PrintControl
-          template={template}
-          frameId={session.frameId ?? template.defaultFrameId}
-          t={t}
-          photo={finalImage ?? (async () => (await fetch(api.downloadUrl(token))).blob())}
-        />
+        {(finalImage || token) && (
+          <PrintControl
+            template={template}
+            frameId={session.frameId ?? template.defaultFrameId}
+            t={t}
+            photo={finalImage ?? (async () => (await fetch(api.downloadUrl(token))).blob())}
+          />
+        )}
         <KioskButton onClick={() => send({ type: 'DONE' })}>{t('result.done')}</KioskButton>
       </div>
     </Screen>

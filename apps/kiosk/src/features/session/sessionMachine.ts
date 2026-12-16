@@ -8,6 +8,11 @@ import type { CaptureRecord, SessionStage } from '@accurova/shared-types';
  *   welcome → instructions → frame → background → (camera ⇄ review) × shotCount → processing → result → complete
  *
  * The backdrop is chosen before the camera so the camera can preview the visitor on it.
+ *
+ * The result stage is reached as soon as the photograph is composed
+ * (COMPOSED): printing works from the local photo immediately, and the
+ * download delivery (DELIVERED) may land afterwards, whenever the offline
+ * upload queue drains.
  */
 
 export type SessionErrorCode =
@@ -48,6 +53,8 @@ export interface SessionState {
   /** Server-side ids, kept so a reload can resume the same idempotent job. */
   sessionId: string | null;
   jobId: string | null;
+  /** Local delivery-queue id for the composed photo, while its upload is pending. */
+  localDeliveryId: string | null;
   delivery: { token: string; expiresAt: string } | null;
   error: SessionError | null;
 }
@@ -66,6 +73,8 @@ export type SessionEvent =
   | { type: 'CONFIRM_BACKGROUND' }
   | { type: 'SESSION_CREATED'; sessionId: string }
   | { type: 'JOB_STARTED'; jobId: string }
+  /** The photograph is composed and persisted locally; printing is unlocked. */
+  | { type: 'COMPOSED'; localDeliveryId: string; sessionId?: string | null }
   | { type: 'DELIVERED'; token: string; expiresAt: string }
   | { type: 'FAILED'; error: SessionError }
   | { type: 'RETRY' }
@@ -87,6 +96,7 @@ export function initialSession(templateId: string, locale: string, shotCount = 1
     backgroundId: null,
     sessionId: null,
     jobId: null,
+    localDeliveryId: null,
     delivery: null,
     error: null,
   };
@@ -99,6 +109,7 @@ const discardPhoto = (state: SessionState): SessionState => ({
   shots: [],
   shotBackgrounds: [],
   jobId: null,
+  localDeliveryId: null,
   delivery: null,
   error: null,
 });
@@ -155,6 +166,15 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
     case 'processing':
       if (event.type === 'SESSION_CREATED') return { ...state, sessionId: event.sessionId, jobId: null };
       if (event.type === 'JOB_STARTED') return { ...state, jobId: event.jobId };
+      if (event.type === 'COMPOSED') {
+        return {
+          ...state,
+          stage: 'result',
+          localDeliveryId: event.localDeliveryId,
+          sessionId: event.sessionId ?? state.sessionId,
+          error: null,
+        };
+      }
       if (event.type === 'DELIVERED') {
         return { ...state, stage: 'result', delivery: { token: event.token, expiresAt: event.expiresAt }, error: null };
       }
@@ -168,6 +188,12 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
       return state;
 
     case 'result':
+      // The upload queue may deliver after the photo is already printable:
+      // record the server session and the token whenever they land.
+      if (event.type === 'SESSION_CREATED') return { ...state, sessionId: event.sessionId };
+      if (event.type === 'DELIVERED') {
+        return { ...state, delivery: { token: event.token, expiresAt: event.expiresAt }, error: null };
+      }
       if (event.type === 'DONE') return { ...state, stage: 'complete' };
       return state;
 
@@ -183,6 +209,8 @@ export interface ResumeContext {
   now: number;
   /** Whether the captured image survived the reload. */
   hasCaptureImage: boolean;
+  /** Whether the composed final photograph survived the reload. */
+  hasFinalImage?: boolean;
   /** Sessions older than this are abandoned rather than resumed. */
   maxAgeMs: number;
 }
@@ -198,8 +226,15 @@ export function resumeSession(saved: SessionState, context: ResumeContext): Sess
   if (saved.startedAt === null || context.now - saved.startedAt > context.maxAgeMs) return fresh;
 
   if (saved.stage === 'result') {
+    // Printable from the persisted photo even before (or without) delivery;
+    // otherwise the result needs a still-valid download link.
     const valid = saved.delivery && Date.parse(saved.delivery.expiresAt) > context.now;
-    return valid ? saved : fresh;
+    return valid || context.hasFinalImage ? { ...saved, error: null } : fresh;
+  }
+  // Composed before the reload: go straight back to the printable result
+  // instead of re-running the pipeline.
+  if (saved.stage === 'processing' && context.hasFinalImage && saved.localDeliveryId) {
+    return { ...saved, stage: 'result', error: null };
   }
   if (saved.stage === 'instructions' || saved.stage === 'camera') return { ...saved, error: null };
 
