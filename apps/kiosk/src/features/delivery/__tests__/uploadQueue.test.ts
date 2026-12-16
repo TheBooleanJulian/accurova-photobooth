@@ -3,7 +3,15 @@ import { ApiError } from '../../../services/api';
 import { backoffMs, createDeliveryQueue, DELIVERED_KEEP_MS, memoryQueueStorage, type QueueApi } from '../uploadQueue';
 
 const blob = new Blob(['final'], { type: 'image/jpeg' });
-const delivery = { sessionId: 's1', token: 'tok', expiresAt: '2026-12-18T00:00:00Z' };
+const delivery = {
+  sessionId: 's1',
+  token: 'tok',
+  imageUrl: '/api/download/tok',
+  infoUrl: '/api/download/tok/info',
+  width: 1080,
+  height: 1920,
+  expiresAt: '2026-12-18T00:00:00Z',
+};
 
 function setup() {
   let clock = 1_000_000;
