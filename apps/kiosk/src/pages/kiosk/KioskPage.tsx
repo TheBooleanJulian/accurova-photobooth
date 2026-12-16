@@ -4,6 +4,7 @@ import { useParams } from 'react-router-dom';
 import { useStore, type StoreApi } from 'zustand';
 import { frameOutputSize } from '../../features/compositing/Compositor';
 import { useUploadQueueDrain } from '../../features/delivery/useUploadQueue';
+import type { QueuedDelivery } from '../../features/delivery/uploadQueue';
 import { addHistory } from '../../features/history/history';
 import { unlockSound } from '../../features/sound/sfx';
 import { FrameEngine, FrameError, type LoadedFrame } from '../../features/frames';
@@ -205,7 +206,7 @@ function Kiosk({ template, frames, store }: Booth) {
   // guest has gone still lands in Recent photos for a later scan or reprint.
   useUploadQueueDrain(
     useCallback(
-      (record) => {
+      (record: QueuedDelivery) => {
         if (!record.delivery) return;
         const current = store.getState().session;
         if (record.id === current.localDeliveryId) {

@@ -71,7 +71,7 @@ const permanent = (error: unknown): boolean =>
   error instanceof ApiError && (error.status === 413 || error.status === 415);
 const sessionGone = (error: unknown): boolean => error instanceof ApiError && error.status === 404;
 
-type QueueApi = Pick<PhotoboothApi, 'createSession' | 'uploadResult'>;
+export type QueueApi = Pick<PhotoboothApi, 'createSession' | 'uploadResult'>;
 
 export interface EnqueueInput {
   templateId: string;

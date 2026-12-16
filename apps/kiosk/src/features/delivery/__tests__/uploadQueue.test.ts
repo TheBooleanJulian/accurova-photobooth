@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../services/api';
-import { backoffMs, createDeliveryQueue, DELIVERED_KEEP_MS, memoryQueueStorage } from '../uploadQueue';
+import { backoffMs, createDeliveryQueue, DELIVERED_KEEP_MS, memoryQueueStorage, type QueueApi } from '../uploadQueue';
 
 const blob = new Blob(['final'], { type: 'image/jpeg' });
 const delivery = { sessionId: 's1', token: 'tok', expiresAt: '2026-12-18T00:00:00Z' };
@@ -10,9 +10,9 @@ function setup() {
   let seq = 0;
   const storage = memoryQueueStorage();
   const queue = createDeliveryQueue(storage, { now: () => clock, newId: () => `local-${++seq}` });
-  const api = {
-    createSession: vi.fn(async () => ({ sessionId: 's1' }) as never),
-    uploadResult: vi.fn(async () => delivery),
+  const api: QueueApi = {
+    createSession: vi.fn<QueueApi['createSession']>(async () => ({ sessionId: 's1' }) as Awaited<ReturnType<QueueApi['createSession']>>),
+    uploadResult: vi.fn<QueueApi['uploadResult']>(async () => delivery),
   };
   return { queue, storage, api, tick: (ms: number) => (clock += ms), now: () => clock };
 }
@@ -46,7 +46,10 @@ describe('delivery queue', () => {
 
   it('keeps a photo queued with backoff while offline, then delivers when back', async () => {
     const { queue, api, tick } = setup();
-    api.uploadResult = vi.fn().mockRejectedValueOnce(new ApiError('network', 'offline')).mockResolvedValue(delivery);
+    api.uploadResult = vi
+      .fn<QueueApi['uploadResult']>()
+      .mockRejectedValueOnce(new ApiError('network', 'offline'))
+      .mockResolvedValue(delivery);
     const record = await queue.enqueue({ templateId: 'lrdt', serverSessionId: 's1', blob });
 
     const first = await queue.drain(api);
@@ -68,7 +71,7 @@ describe('delivery queue', () => {
   it('starts a fresh server session when the stored one has expired', async () => {
     const { queue, api } = setup();
     api.uploadResult = vi
-      .fn()
+      .fn<QueueApi['uploadResult']>()
       .mockRejectedValueOnce(new ApiError('http', 'gone', 404))
       .mockResolvedValue(delivery);
     await queue.enqueue({ templateId: 'lrdt', serverSessionId: 'expired', blob });
@@ -80,7 +83,7 @@ describe('delivery queue', () => {
 
   it('stops retrying a photo the server refuses outright', async () => {
     const { queue, api, tick } = setup();
-    api.uploadResult = vi.fn().mockRejectedValue(new ApiError('http', 'too large', 413));
+    api.uploadResult = vi.fn<QueueApi['uploadResult']>().mockRejectedValue(new ApiError('http', 'too large', 413));
     const record = await queue.enqueue({ templateId: 'lrdt', serverSessionId: 's1', blob });
     const result = await queue.drain(api);
     expect(result.pending).toBe(0);
