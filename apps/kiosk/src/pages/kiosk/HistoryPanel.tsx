@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { deliveryLink, deliveryQrSvg } from '../../features/delivery/qr';
+import { deliveryQueue } from '../../features/delivery/uploadQueue';
 import { loadHistory, removeHistory, type HistoryEntry } from '../../features/history/history';
+import { resolveRecentPhoto } from '../../features/history/recentPhoto';
 import { PrintControl } from './PrintControl';
 import { api } from '../../services/api';
 import { KioskButton, Title, type KioskContext } from './ui';
@@ -8,34 +10,80 @@ import { KioskButton, Title, type KioskContext } from './ui';
 /** Closes itself after this long without a tap, so the kiosk never stays on someone's photo. */
 const IDLE_CLOSE_MS = 60_000;
 
-/** Recent photos taken at this kiosk whose links are still valid; tap one to show its QR code again. */
+/**
+ * Recent photos taken at this kiosk whose links are still valid; tap one to
+ * show its QR code again or reprint it. Photos this kiosk still holds in
+ * IndexedDB display and print with no network at all.
+ */
 export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () => void }) {
   const { template, t } = ctx;
   const [entries, setEntries] = useState<HistoryEntry[]>(() => loadHistory(template.id));
   const [selected, setSelected] = useState<HistoryEntry | null>(null);
   const [qr, setQr] = useState('');
   const [touched, setTouched] = useState(0);
+  /** Object URLs for photos held locally, by download token. */
+  const [localUrls, setLocalUrls] = useState<Record<string, string>>({});
+  const [selectedBlob, setSelectedBlob] = useState<Blob | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(onClose, IDLE_CLOSE_MS);
     return () => clearTimeout(timer);
   }, [touched, onClose]);
 
+  // Local copies first: thumbnails and the big view work offline.
   useEffect(() => {
-    if (!selected) return;
+    let cancelled = false;
+    const urls: string[] = [];
+    void (async () => {
+      const records = await deliveryQueue.list().catch(() => []);
+      if (cancelled) return;
+      const map: Record<string, string> = {};
+      for (const record of records) {
+        if (!record.delivery) continue;
+        const url = URL.createObjectURL(record.blob);
+        urls.push(url);
+        map[record.delivery.token] = url;
+      }
+      setLocalUrls(map);
+    })();
+    return () => {
+      cancelled = true;
+      urls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!selected) {
+      setSelectedBlob(null);
+      return;
+    }
     let cancelled = false;
     const { text, surface } = template.branding.colors;
     void deliveryQrSvg(deliveryLink(selected.token), { dark: text, light: surface }).then((svg) => !cancelled && setQr(svg));
+    void deliveryQueue
+      .getByToken(selected.token)
+      .then((record) => !cancelled && setSelectedBlob(record?.blob ?? null))
+      .catch(() => !cancelled && setSelectedBlob(null));
     return () => {
       cancelled = true;
     };
   }, [selected, template]);
 
-  // The server deletes photos after their link expires (or sooner); drop those that are gone.
+  // The server deletes photos after their link expires (or sooner); drop those
+  // that are gone — but never on a mere offline image error.
   const forget = (token: string) => {
     removeHistory(template.id, token);
     setEntries((list) => list.filter((e) => e.token !== token));
   };
+  const imageGone = (token: string) => {
+    if (!localUrls[token] && navigator.onLine) forget(token);
+  };
+
+  const photoFor = (entry: HistoryEntry) => () =>
+    resolveRecentPhoto(entry.token, {
+      queue: deliveryQueue,
+      fetchRemote: async (token) => (await fetch(api.downloadUrl(token))).blob(),
+    });
 
   return (
     <div
@@ -47,12 +95,12 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
       {selected ? (
         <div className="flex min-h-0 flex-1 items-center justify-center gap-10">
           <img
-            src={api.downloadUrl(selected.token)}
+            src={localUrls[selected.token] ?? api.downloadUrl(selected.token)}
             alt=""
             className="h-full max-w-[55%] rounded-xl object-contain shadow-2xl"
             onError={() => {
-              forget(selected.token);
-              setSelected(null);
+              imageGone(selected.token);
+              if (navigator.onLine && !localUrls[selected.token]) setSelected(null);
             }}
           />
           <div className="flex max-w-[38%] flex-col items-center gap-4">
@@ -62,6 +110,12 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
               dangerouslySetInnerHTML={{ __html: qr }}
             />
             <p className="text-xl">{t('history.scan')}</p>
+            <PrintControl
+              template={template}
+              frameId={selected.frameId ?? null}
+              t={t}
+              photo={selectedBlob ?? photoFor(selected)}
+            />
           </div>
         </div>
       ) : entries.length === 0 ? (
@@ -79,11 +133,11 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
               className="overflow-hidden rounded-xl bg-[var(--k-surface)] shadow-md active:scale-[0.98]"
             >
               <img
-                src={api.downloadUrl(entry.token)}
+                src={localUrls[entry.token] ?? api.downloadUrl(entry.token)}
                 alt=""
                 loading="lazy"
                 className="aspect-[1/2] w-full object-cover object-top"
-                onError={() => forget(entry.token)}
+                onError={() => imageGone(entry.token)}
               />
               <span className="block py-2 text-base opacity-75">
                 {new Date(entry.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -98,14 +152,6 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
           <KioskButton variant="secondary" onClick={() => setSelected(null)}>
             {t('history.back')}
           </KioskButton>
-        )}
-        {selected && (
-          <PrintControl
-            template={template}
-            frameId={selected.frameId ?? null}
-            t={t}
-            photo={async () => (await fetch(api.downloadUrl(selected.token))).blob()}
-          />
         )}
         <KioskButton onClick={onClose}>{t('history.close')}</KioskButton>
       </div>

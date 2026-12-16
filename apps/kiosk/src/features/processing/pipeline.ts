@@ -39,8 +39,12 @@ export interface PipelineInput {
 }
 
 export interface PipelineResult {
-  sessionId: string;
-  delivery: DeliveryResult;
+  /** Server session, or null when the booth composed offline and the queue will create one. */
+  sessionId: string | null;
+  /** The download token, when delivery already completed. Null while queued. */
+  delivery: DeliveryResult | null;
+  /** Local queue id for the pending delivery, or null when delivered inline. */
+  localDeliveryId: string | null;
   final: ComposeResult;
   job: JobView;
 }
@@ -65,6 +69,19 @@ export interface PipelineDeps {
    * and no server job runs: session → segment (device) → compose → deliver.
    */
   segmentLocally?: (capture: Blob) => Promise<{ foreground: Drawable<CanvasImageSource>; subjectBox: [number, number, number, number] }>;
+  /**
+   * Persists the finished photograph and queues its delivery (see
+   * delivery/uploadQueue). When given, composing is the end of the pipeline:
+   * the result screen and printing work from the local photo immediately,
+   * and the download token arrives whenever the queue drains. When omitted,
+   * delivery happens inline and gates the result, as before.
+   */
+  enqueueDelivery?: (input: {
+    templateId: string;
+    serverSessionId: string | null;
+    blob: Blob;
+    frameId: string | null;
+  }) => Promise<{ id: string }>;
 }
 
 function toSessionError(error: unknown, step: PipelineStep): SessionError {
@@ -93,13 +110,16 @@ const transient = (error: unknown) =>
 const sessionGone = (error: unknown) => error instanceof ApiError && error.status === 404;
 
 /**
- * Turns a confirmed capture into a delivered photograph:
+ * Turns a confirmed capture into a finished photograph:
  *
  *   session → upload original → segment (server) → compose (canvas) → deliver
  *
- * Every server step is idempotent, so transient failures are retried here and
- * the whole pipeline can simply be run again after a reload. Failures come
- * back as a PipelineError that already says whether to retry or retake.
+ * With on-device segmentation the session step is best-effort and delivery is
+ * queued: a booth with no network still composes and prints, and the download
+ * link follows when the queue drains. Every server step is idempotent, so
+ * transient failures are retried here and the whole pipeline can simply be
+ * run again after a reload. Failures come back as a PipelineError that
+ * already says whether to retry or retake.
  */
 export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Promise<PipelineResult> {
   const attempts = deps.attempts ?? 3;
@@ -126,6 +146,30 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
     }
   };
 
+  /**
+   * The end of the pipeline. With a queue, the photo is persisted and the
+   * pipeline is done — printing never waits for the network. Without one,
+   * the upload happens inline, as before.
+   */
+  const deliverFinal = async (
+    serverSessionId: string | null,
+    final: ComposeResult,
+  ): Promise<{ delivery: DeliveryResult | null; localDeliveryId: string | null }> => {
+    enter('deliver');
+    if (deps.enqueueDelivery) {
+      const { id } = await deps.enqueueDelivery({
+        templateId: input.template.id,
+        serverSessionId,
+        blob: final.blob,
+        frameId: input.frame.config.id,
+      });
+      return { delivery: null, localDeliveryId: id };
+    }
+    if (!serverSessionId) throw new ApiError('not-configured', 'No server session to deliver to.');
+    const delivery = await retrying(() => deps.api.uploadResult(serverSessionId, final.blob));
+    return { delivery, localDeliveryId: null };
+  };
+
   const serverSide = async (sessionId: string | null) => {
     enter('session');
     let created = sessionId;
@@ -147,12 +191,22 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
   if (deps.segmentLocally) {
     try {
       enter('session');
-      let id = input.sessionId ?? null;
-      if (!id) {
-        id = (await retrying(() => deps.api.createSession(input.template.id))).sessionId;
-        input.onSession?.(id);
+      let sessionId: string | null = input.sessionId ?? null;
+      if (!sessionId) {
+        try {
+          // With a delivery queue the server session is best-effort: one try
+          // now, and the queue creates it later if the booth is offline.
+          // Composing and printing must not wait for the network.
+          const created = deps.enqueueDelivery
+            ? await deps.api.createSession(input.template.id)
+            : await retrying(() => deps.api.createSession(input.template.id));
+          sessionId = created.sessionId;
+          input.onSession?.(sessionId);
+        } catch (error) {
+          if (!deps.enqueueDelivery || (error instanceof ApiError && error.code === 'aborted')) throw error;
+          sessionId = null;
+        }
       }
-      const sessionId: string = id;
       enter('segment');
       const cuts = [];
       for (const shot of input.captures?.length ? input.captures : [input.capture]) {
@@ -168,11 +222,10 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
         subjectBox: cut.subjectBox,
         shots: cuts.length > 1 ? cuts.map((cut, i) => ({ ...cut, background: input.backgrounds?.[i] })) : undefined,
       });
-      enter('deliver');
-      const delivery = await retrying(() => deps.api.uploadResult(sessionId, final.blob));
+      const { delivery, localDeliveryId } = await deliverFinal(sessionId, final);
       const job: JobView = {
         jobId: 'on-device',
-        sessionId,
+        sessionId: sessionId ?? 'on-device-local',
         status: 'done',
         error: null,
         attempts: 1,
@@ -182,7 +235,7 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
         subjectBox: cut.subjectBox,
         foregroundUrl: null,
       };
-      return { sessionId, delivery, final, job };
+      return { sessionId, delivery, localDeliveryId, final, job };
     } catch (error) {
       if (error instanceof ApiError && error.code === 'aborted') throw error;
       throw new PipelineError(step, toSessionError(error, step), (error as Error).message ?? 'Processing failed');
@@ -209,9 +262,8 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
       subjectBox: server.job.subjectBox,
     });
 
-    enter('deliver');
-    const delivery = await retrying(() => deps.api.uploadResult(server.id, final.blob));
-    return { sessionId: server.id, delivery, final, job: server.job };
+    const { delivery, localDeliveryId } = await deliverFinal(server.id, final);
+    return { sessionId: server.id, delivery, localDeliveryId, final, job: server.job };
   } catch (error) {
     if (error instanceof ApiError && error.code === 'aborted') throw error;
     throw new PipelineError(step, toSessionError(error, step), (error as Error).message ?? 'Processing failed');

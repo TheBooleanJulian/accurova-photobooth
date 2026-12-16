@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useStore, type StoreApi } from 'zustand';
 import { frameOutputSize } from '../../features/compositing/Compositor';
+import { useUploadQueueDrain } from '../../features/delivery/useUploadQueue';
 import { addHistory } from '../../features/history/history';
 import { unlockSound } from '../../features/sound/sfx';
 import { FrameEngine, FrameError, type LoadedFrame } from '../../features/frames';
@@ -128,12 +129,13 @@ function Kiosk({ template, frames, store }: Booth) {
   const session = useStore(store, (state) => state.session);
   const captureImage = useStore(store, (state) => state.captureImage);
   const shotImages = useStore(store, (state) => state.shotImages);
+  const finalImage = useStore(store, (state) => state.finalImage);
   const [strings, setStrings] = useState<LocaleStrings>({});
-  const [finalImage, setFinalImage] = useState<Blob | null>(null);
   const rootRef = useRef<HTMLElement>(null);
 
   const send = useCallback((event: SessionEvent) => store.getState().send(event), [store]);
   const assetUrl = useCallback((path: string) => templateRegistry.assetUrl(template.id, path), [template.id]);
+  const setFinal = useCallback((image: Blob) => store.getState().setFinal(image), [store]);
 
   // Locale strings. A failed load falls back to the built-in English copy.
   useEffect(() => {
@@ -185,11 +187,6 @@ function Kiosk({ template, frames, store }: Booth) {
     send({ type: 'RESET' });
   }, [send]);
 
-  // The rendered photo lives only as long as its session.
-  useEffect(() => {
-    if (session.stage === 'welcome') setFinalImage(null);
-  }, [session.stage]);
-
   // Remember delivered photos so the welcome screen can show them again.
   const delivered = session.delivery;
   useEffect(() => {
@@ -202,6 +199,33 @@ function Kiosk({ template, frames, store }: Booth) {
       });
     }
   }, [delivered, template.id, template.defaultFrameId, store]);
+
+  // The offline delivery queue drains for as long as the kiosk is open —
+  // across guests, reloads and network drops. A photo delivered after its
+  // guest has gone still lands in Recent photos for a later scan or reprint.
+  useUploadQueueDrain(
+    useCallback(
+      (record) => {
+        if (!record.delivery) return;
+        const current = store.getState().session;
+        if (record.id === current.localDeliveryId) {
+          if (record.serverSessionId && record.serverSessionId !== current.sessionId) {
+            send({ type: 'SESSION_CREATED', sessionId: record.serverSessionId });
+          }
+          send({ type: 'DELIVERED', token: record.delivery.token, expiresAt: record.delivery.expiresAt });
+        }
+        if (record.templateId === template.id) {
+          addHistory(template.id, {
+            token: record.delivery.token,
+            expiresAt: record.delivery.expiresAt,
+            at: Date.now(),
+            frameId: record.frameId ?? template.defaultFrameId,
+          });
+        }
+      },
+      [send, store, template.id, template.defaultFrameId],
+    ),
+  );
 
   const frame = frames.find((f) => f.config.id === session.frameId) ?? frames[0]!;
   const ctx: KioskContext = { template, frame, frames, t, session, store, send, assetUrl };
@@ -222,7 +246,7 @@ function Kiosk({ template, frames, store }: Booth) {
       {session.stage === 'review' && <ReviewStage ctx={ctx} image={captureImage} shots={shotImages} />}
       {session.stage === 'background' && <BackgroundStage ctx={ctx} />}
       {session.stage === 'processing' && (
-        <ProcessingStage ctx={ctx} capture={shotImages[0] ?? null} captures={shotImages} onFinal={setFinalImage} />
+        <ProcessingStage ctx={ctx} capture={shotImages[0] ?? null} captures={shotImages} onFinal={setFinal} />
       )}
       {session.stage === 'result' && <ResultStage ctx={ctx} finalImage={finalImage} />}
       {session.stage === 'complete' && <CompleteStage ctx={ctx} />}

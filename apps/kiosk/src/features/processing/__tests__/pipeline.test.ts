@@ -146,3 +146,57 @@ describe('runPipeline (simulated services)', () => {
     expect(api.startProcessing).not.toHaveBeenCalled();
   });
 });
+
+describe('runPipeline with queued delivery (offline printing)', () => {
+  const segmentLocally = vi.fn(async () => ({
+    foreground: { source: 'FG' as unknown as CanvasImageSource, width: 1080, height: 1920 },
+    subjectBox: [10, 20, 300, 400] as [number, number, number, number],
+  }));
+
+  it('composes and queues delivery with no network at all', async () => {
+    const { api, deps } = setup({ createSession: vi.fn().mockRejectedValue(network()) });
+    const enqueueDelivery = vi.fn(async () => ({ id: 'local-1' }));
+    const steps: PipelineStep[] = [];
+    const result = await runPipeline(
+      { ...input, onProgress: (s) => steps.push(s) },
+      { ...deps, segmentLocally, enqueueDelivery },
+    );
+    expect(steps).toEqual(['session', 'segment', 'compose', 'deliver']);
+    expect(result).toMatchObject({ sessionId: null, delivery: null, localDeliveryId: 'local-1' });
+    expect(result.final.blob).toBe(finalBlob);
+    expect(enqueueDelivery).toHaveBeenCalledWith({
+      templateId: 'little-red-dot-tours',
+      serverSessionId: null,
+      blob: finalBlob,
+      frameId: 'frame',
+    });
+    expect(api.uploadResult).not.toHaveBeenCalled();
+    expect(api.createSession).toHaveBeenCalledTimes(1); // one best-effort try; the queue retries later
+  });
+
+  it('queues with the server session when the booth is online', async () => {
+    const { api, deps } = setup();
+    const enqueueDelivery = vi.fn(async () => ({ id: 'local-2' }));
+    const result = await runPipeline(input, { ...deps, segmentLocally, enqueueDelivery });
+    expect(result).toMatchObject({ sessionId: 's1', delivery: null, localDeliveryId: 'local-2' });
+    expect(enqueueDelivery).toHaveBeenCalledWith(expect.objectContaining({ serverSessionId: 's1', blob: finalBlob }));
+    expect(api.uploadResult).not.toHaveBeenCalled();
+  });
+
+  it('queues instead of uploading inline on the server-segmentation path too', async () => {
+    const { api, deps } = setup();
+    const enqueueDelivery = vi.fn(async () => ({ id: 'local-3' }));
+    const result = await runPipeline(input, { ...deps, enqueueDelivery });
+    expect(result).toMatchObject({ sessionId: 's1', delivery: null, localDeliveryId: 'local-3' });
+    expect(api.uploadResult).not.toHaveBeenCalled();
+  });
+
+  it('still fails the pipeline when the photo cannot be persisted for delivery', async () => {
+    const { deps } = setup();
+    const enqueueDelivery = vi.fn().mockRejectedValue(new Error('storage full'));
+    await expect(runPipeline(input, { ...deps, segmentLocally, enqueueDelivery })).rejects.toMatchObject({
+      step: 'deliver',
+      sessionError: { code: 'delivery', retryable: true },
+    });
+  });
+});

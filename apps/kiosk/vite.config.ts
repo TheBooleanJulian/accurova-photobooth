@@ -1,4 +1,5 @@
-import { cpSync, createReadStream, existsSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import basicSsl from '@vitejs/plugin-basic-ssl';
@@ -49,6 +50,29 @@ function templates(): Plugin {
   };
 }
 
+/**
+ * Precache entries for every template file, hashed at config time. Templates
+ * are copied into dist by the plugin above, possibly after Workbox globs the
+ * bundle, so they are listed explicitly: a booth that has loaded once can
+ * then run a whole session with no network.
+ */
+function templatePrecacheEntries(): { url: string; revision: string }[] {
+  const entries: { url: string; revision: string }[] = [];
+  const walk = (dir: string, prefix: string) => {
+    for (const name of readdirSync(dir)) {
+      const file = join(dir, name);
+      if (statSync(file).isDirectory()) {
+        walk(file, `${prefix}${name}/`);
+      } else if (mime[extname(name).toLowerCase()]) {
+        const revision = createHash('sha1').update(readFileSync(file)).digest('hex').slice(0, 16);
+        entries.push({ url: `/templates/${prefix}${name}`, revision });
+      }
+    }
+  };
+  if (existsSync(templatesDir)) walk(templatesDir, '');
+  return entries;
+}
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
@@ -71,8 +95,16 @@ export default defineConfig(({ mode }) => ({
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg}'],
+        // The whole app shell, so the booth opens offline after one visit.
+        globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,webp,webmanifest}'],
         globIgnores: ['templates/**'],
+        additionalManifestEntries: templatePrecacheEntries(),
+        maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+        // New builds take over immediately; outdated caches are dropped, so a
+        // kiosk never sits on a stale shell.
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         navigateFallbackDenylist: [/^\/templates\//, /^\/api\//],
         // Template JSON must always be fresh; assets can be cached for offline resilience.
         runtimeCaching: [
@@ -85,6 +117,27 @@ export default defineConfig(({ mode }) => ({
             urlPattern: ({ url }) => url.pathname.startsWith('/templates/'),
             handler: 'StaleWhileRevalidate',
             options: { cacheName: 'template-assets' },
+          },
+          // On-device background removal loads its WASM runtime and model from
+          // CDNs. Cache-first: after one online warm-up session, segmentation
+          // works with no network at all.
+          {
+            urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/@mediapipe\/tasks-vision@[^/]+\/wasm\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'mediapipe-wasm',
+              expiration: { maxEntries: 32, maxAgeSeconds: 60 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
+            urlPattern: /^https:\/\/storage\.googleapis\.com\/mediapipe-models\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'mediapipe-model',
+              expiration: { maxEntries: 8, maxAgeSeconds: 60 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
           },
         ],
       },

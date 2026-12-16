@@ -75,6 +75,9 @@ export const DEFAULT_STRINGS: LocaleStrings = {
   "action.retake": "Retake photo",
   "action.startOver": "Start over",
   "result.done": "Done",
+  "result.readyTitle": "Your photo is ready",
+  "result.uploadQueued": "Your download link is on its way. You can print now — the QR code will appear here in a moment.",
+  "result.uploadFailed": "Your photo is saved safely on this booth. Please ask a member of staff for your download link.",
   "complete.note": "Enjoy your photo. This screen will reset in a moment."
 };
 

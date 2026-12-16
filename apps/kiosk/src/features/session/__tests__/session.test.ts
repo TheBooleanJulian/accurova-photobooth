@@ -234,3 +234,65 @@ describe('session store', () => {
     expect(fragile.getState()).toMatchObject({ hydrated: true, session: { stage: 'instructions' } });
   });
 });
+
+describe('offline result (composed before delivery)', () => {
+  const composed: SessionEvent = { type: 'COMPOSED', localDeliveryId: 'local-1', sessionId: null };
+
+  it('reaches the result on compose, with no delivery yet', () => {
+    const state = run([...toProcessing, composed]);
+    expect(state).toMatchObject({ stage: 'result', localDeliveryId: 'local-1', delivery: null, error: null });
+  });
+
+  it('accepts the delivery token and server session after the result is showing', () => {
+    const state = run([...toProcessing, composed, { type: 'SESSION_CREATED', sessionId: 's9' }, delivered]);
+    expect(state).toMatchObject({ stage: 'result', sessionId: 's9', delivery: { token: 'tok' } });
+  });
+
+  it('still ignores COMPOSED outside processing', () => {
+    const welcome = initialSession('lrdt', 'en');
+    expect(transition(welcome, composed)).toBe(welcome);
+  });
+
+  it('resumes an undelivered result from the persisted photo, and only then', () => {
+    const context = { now: T0 + 60_000, hasCaptureImage: true, maxAgeMs: 15 * 60_000 };
+    const result = run([...toProcessing, composed]);
+    expect(resumeSession(result, { ...context, hasFinalImage: true })).toMatchObject({ stage: 'result', localDeliveryId: 'local-1' });
+    expect(resumeSession(result, { ...context, hasFinalImage: false }).stage).toBe('welcome');
+  });
+
+  it('resumes straight to the result when composing finished before a reload', () => {
+    const context = { now: T0 + 60_000, hasCaptureImage: true, maxAgeMs: 15 * 60_000 };
+    const processing = { ...run(toProcessing), localDeliveryId: 'local-1' };
+    expect(resumeSession(processing, { ...context, hasFinalImage: true })).toMatchObject({ stage: 'result', error: null });
+    expect(resumeSession(processing, { ...context, hasFinalImage: false })).toMatchObject({ stage: 'processing' });
+  });
+});
+
+describe('session store final photo', () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const finalBlob = new Blob(['final-bytes'], { type: 'image/jpeg' });
+
+  it('persists the composed photo and restores the printable result after a reload', async () => {
+    const persistence = memoryPersistence();
+    const store = createSessionStore({ templateId: 'lrdt', defaultLocale: 'en', persistence, now: () => T0 + 1000 });
+    await store.getState().hydrate();
+    for (const event of toProcessing) store.getState().send(event);
+    store.getState().setFinal(finalBlob);
+    store.getState().send({ type: 'COMPOSED', localDeliveryId: 'local-1', sessionId: null });
+    await flush();
+    expect(persistence.final).toBe(finalBlob);
+    expect(store.getState()).toMatchObject({ finalImage: finalBlob, session: { stage: 'result', delivery: null } });
+
+    const reloaded = createSessionStore({ templateId: 'lrdt', defaultLocale: 'en', persistence, now: () => T0 + 5000 });
+    await reloaded.getState().hydrate();
+    expect(reloaded.getState()).toMatchObject({
+      finalImage: finalBlob,
+      session: { stage: 'result', localDeliveryId: 'local-1', delivery: null },
+    });
+
+    reloaded.getState().send({ type: 'RESET' });
+    await flush();
+    expect(reloaded.getState().finalImage).toBeNull();
+    expect(persistence.final).toBeNull();
+  });
+});
