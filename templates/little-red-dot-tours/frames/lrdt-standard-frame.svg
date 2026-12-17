@@ -38,7 +38,6 @@
        engine into the template.json sponsorSlots, two rows inside this
        panel) sit within this single bordered box so no logo overlaps the
        frame artwork. -->
-  <rect x="52" y="1516" width="976" height="344" rx="20" fill="#FFFBF3" stroke="#D9C6A5" stroke-width="2"/>
   <line x1="490" y1="1468" x2="590" y2="1468" stroke="#C99A5B" stroke-width="2"/>
   <text x="540" y="1500" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif"
         font-size="16" textLength="320" lengthAdjust="spacing" fill="#6B5A50">PHOTOGRAPHY BY ACCUROVA</text>

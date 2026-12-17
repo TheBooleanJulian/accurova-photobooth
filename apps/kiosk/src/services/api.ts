@@ -29,6 +29,9 @@ export interface ApiOptions {
   fetch?: typeof fetch;
 }
 
+/** Per-request ceiling; generous for a ≤1600px upload on weak venue Wi-Fi. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+
 export interface WaitOptions {
   intervalMs?: number;
   /** Give up after this long so a visitor is never left on the processing screen. */
@@ -61,12 +64,32 @@ export class PhotoboothApi {
 
   private async request(path: string, init?: RequestInit): Promise<Response> {
     if (!this.configured) throw new ApiError('not-configured', 'The photobooth API address is not configured.');
+    // A fetch on a dying network can hang for minutes; without a timeout it
+    // wedges the delivery queue's serial lock and no later retry ever runs
+    // (seen 18 Dec: home-Wi-Fi upload hung, hotspot switch never recovered).
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+    // Forward a caller-supplied abort (AbortSignal.any is too new for some iPads).
+    const callerSignal = init?.signal;
+    const forwardAbort = () => controller.abort();
+    if (callerSignal) {
+      if (callerSignal.aborted) controller.abort();
+      else callerSignal.addEventListener('abort', forwardAbort, { once: true });
+    }
     let response: Response;
     try {
-      response = await this.fetchImpl(this.url(path), init);
+      response = await this.fetchImpl(this.url(path), { ...init, signal: controller.signal });
     } catch (error) {
+      if (timedOut) throw new ApiError('timeout', 'The photobooth service took too long to answer.');
       if ((error as { name?: string }).name === 'AbortError') throw new ApiError('aborted', 'The request was cancelled.');
       throw new ApiError('network', 'The photobooth service could not be reached.');
+    } finally {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener('abort', forwardAbort);
     }
     if (!response.ok) {
       let detail = `The photobooth service answered ${response.status}.`;

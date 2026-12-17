@@ -151,7 +151,18 @@ describe('template print safe zone', () => {
       expect(slot.box.x + slot.box.width).toBeLessThanOrEqual(box.x + box.width + 0.001);
       expect(slot.box.y + slot.box.height).toBeLessThanOrEqual(box.y + box.height + 0.001);
     }
-    expect(standardSvg).toContain('x="52" y="1516" width="976" height="344"');
+    // The one block is drawn by the compositor as the union of the chipped
+    // slots; the slots must tile that union exactly (no frame art between).
+    const union = {
+      x: Math.min(...frame.sponsorSlots.map((s) => s.box.x)),
+      y: Math.min(...frame.sponsorSlots.map((s) => s.box.y)),
+      right: Math.max(...frame.sponsorSlots.map((s) => s.box.x + s.box.width)),
+      bottom: Math.max(...frame.sponsorSlots.map((s) => s.box.y + s.box.height)),
+    };
+    expect(union.x).toBeCloseTo(box.x, 3);
+    expect(union.y).toBeCloseTo(box.y, 3);
+    expect(union.right).toBeCloseTo(box.x + box.width, 3);
+    expect(union.bottom).toBeCloseTo(box.y + box.height, 3);
     const accurova = frame.sponsorSlots.find((s) => s.id === 'sponsor-accurova')!;
     expect(accurova.box.width).toBeGreaterThanOrEqual(0.85);
     const others = frame.sponsorSlots.filter((s) => s.id !== 'sponsor-accurova');

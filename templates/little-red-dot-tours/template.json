@@ -158,7 +158,7 @@
     {
       "id": "lrdt-standard-frame",
       "name": "Little Red Dot Tours classic (1 photo)",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "asset": "frames/lrdt-standard-frame.svg",
       "format": "svg",
       "targetAspectRatio": "9:16",

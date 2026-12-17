@@ -197,20 +197,26 @@ describe('drawComposite', () => {
     expect(report.subjectUpscale).toBeCloseTo(Math.max(992 / 1080, 1430 / 1920));
   });
 
-  it('draws a chipped sponsor on a cream chip and fits the logo inside its padding', () => {
+  it('draws chipped sponsors in one shared block and fits each logo inside its padding', () => {
     const { ctx, calls } = recordingContext();
     const report = drawComposite(
       ctx,
       input({
         shadowOpacity: 0,
-        sponsors: [{ id: 'sponsor-chipped', image: { source: 'S3', width: 340, height: 120 }, box: { x: 90, y: 1690, width: 340, height: 120 }, chip: true }],
+        sponsors: [
+          { id: 'sponsor-chipped', image: { source: 'S3', width: 340, height: 120 }, box: { x: 90, y: 1690, width: 340, height: 120 }, chip: true },
+          { id: 'sponsor-second', image: { source: 'S4', width: 200, height: 100 }, box: { x: 450, y: 1690, width: 200, height: 120 }, chip: true },
+        ],
       }),
     );
-    expect(report.layers).toEqual(['background', 'visitor', 'frame', 'sponsor:sponsor-chipped']);
-    // Chip: border rect, then the surface inset by 2px.
+    expect(report.layers).toEqual(['background', 'visitor', 'frame', 'sponsor-panel', 'sponsor:sponsor-chipped', 'sponsor:sponsor-second']);
+    // One block: a single border rect spanning the union of both slots, then
+    // one surface inset by 2px — no per-logo chips.
     const fills = calls.filter(([name]) => name === 'fillRect').map(([, ...args]) => args);
-    expect(fills).toContainEqual([90, 1690, 340, 120]);
-    expect(fills).toContainEqual([92, 1692, 336, 116]);
+    expect(fills).toContainEqual([90, 1690, 560, 120]);
+    expect(fills).toContainEqual([92, 1692, 556, 116]);
+    expect(fills).not.toContainEqual([90, 1690, 340, 120]);
+    expect(fills).not.toContainEqual([450, 1690, 200, 120]);
     // Logo fitted into the padded interior (padX 5% of 340, padY 6% of 120).
     const draw = calls.find(([name, source]) => name === 'drawImage' && source === 'S3')!;
     const [, , x, y, w, h] = draw as [string, string, number, number, number, number];
