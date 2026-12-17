@@ -87,7 +87,7 @@ describe('template print safe zone', () => {
     expect(standardSvg).toContain('y="52"');
     expect(standardSvg).toContain('y="1500"');
     expect(standardSvg).toContain('M44 228H1036V1440');
-    expect(standardSvg).toContain('translate(396.5 66)');
+    expect(standardSvg).toContain('translate(361.5 56)');
     expect(standardSvg).toContain('PERANAKAN HERITAGE TOUR');
   });
 
@@ -96,9 +96,9 @@ describe('template print safe zone', () => {
   const LOGO_ASPECTS: Record<string, number> = {
     'sponsor-accurova': 1061 / 261,
     'sponsor-royal-wings-travel': 640 / 247,
-    'sponsor-soflle': 520 / 190,
+    'sponsor-soflle': 400 / 400,
     'sponsor-8hours-sg': 640 / 253,
-    'sponsor-im18-trading': 780 / 380,
+    'sponsor-im18-trading': 480 / 310,
   };
   const MIN_LOGO_MM = 6;
 
@@ -141,8 +141,17 @@ describe('template print safe zone', () => {
     }
   });
 
-  it('lays standard sponsors out as a full-width Accurova chip over a 2x2 grid', () => {
+  it('lays standard sponsors out inside one sponsor box: full-width Accurova chip over a 2x2 grid', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-standard-frame')!;
+    // The sponsor box drawn in the frame SVG (x52 y1516 w976 h344 of 1080x1920).
+    const box = { x: 52 / 1080, y: 1516 / 1920, width: 976 / 1080, height: 344 / 1920 };
+    for (const slot of frame.sponsorSlots) {
+      expect(slot.box.x).toBeGreaterThanOrEqual(box.x - 0.001);
+      expect(slot.box.y).toBeGreaterThanOrEqual(box.y - 0.001);
+      expect(slot.box.x + slot.box.width).toBeLessThanOrEqual(box.x + box.width + 0.001);
+      expect(slot.box.y + slot.box.height).toBeLessThanOrEqual(box.y + box.height + 0.001);
+    }
+    expect(standardSvg).toContain('x="52" y="1516" width="976" height="344"');
     const accurova = frame.sponsorSlots.find((s) => s.id === 'sponsor-accurova')!;
     expect(accurova.box.width).toBeGreaterThanOrEqual(0.85);
     const others = frame.sponsorSlots.filter((s) => s.id !== 'sponsor-accurova');
