@@ -155,7 +155,7 @@ const drawable = (name: string, width = 1080, height = 1920): Drawable<CanvasIma
   height,
 });
 const clearWindow: PixelReader = {
-  alphaAt: (x, y) => (x >= 44 && x < 1036 && y >= 220 && y < 1568 ? 0 : 255),
+  alphaAt: (x, y) => (x >= 44 && x < 1036 && y >= 220 && y < 1448 ? 0 : 255),
 };
 const okAdapter = (format: 'svg' | 'png' = 'svg'): FrameAdapter => ({
   format,
@@ -174,7 +174,7 @@ function engine(over: Partial<ConstructorParameters<typeof FrameEngine>[1]> = {}
 describe('FrameEngine (simulated assets)', () => {
   it('loads the frame, its pixel window and its sponsor slots', async () => {
     const loaded = await engine().load(frame, output);
-    expect(loaded.window).toEqual({ x: 44, y: 228, width: 992, height: 1332 });
+    expect(loaded.window).toEqual({ x: 44, y: 228, width: 992, height: 1212 });
     expect(loaded.sponsors.map((s) => [s.id, s.align, s.box.x])).toEqual([
       ['sponsor-primary', 'left', 90],
       ['sponsor-secondary', 'right', 650],

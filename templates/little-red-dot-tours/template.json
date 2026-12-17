@@ -166,7 +166,7 @@
         "x": 0.0407,
         "y": 0.1188,
         "width": 0.9185,
-        "height": 0.6938
+        "height": 0.6313
       },
       "windowComposition": {
         "subjectAnchorX": 0.5,
@@ -181,50 +181,62 @@
       "sponsorSlots": [
         {
           "id": "sponsor-accurova",
-          "position": "bottom-left",
+          "position": "bottom-center",
           "asset": "sponsors/accurova-placeholder.png",
           "enabled": true,
           "box": {
             "x": 0.0481,
-            "y": 0.8542,
-            "width": 0.4407,
-            "height": 0.0563
+            "y": 0.7896,
+            "width": 0.9037,
+            "height": 0.0542
           }
         },
         {
           "id": "sponsor-royal-wings-travel",
-          "position": "bottom-right",
+          "position": "bottom-left",
           "asset": "sponsors/royal-wings-travel.svg",
           "enabled": true,
           "box": {
-            "x": 0.5111,
-            "y": 0.8542,
+            "x": 0.0481,
+            "y": 0.849,
             "width": 0.4407,
-            "height": 0.0563
+            "height": 0.0542
           }
         },
         {
           "id": "sponsor-soflle",
-          "position": "bottom-left",
+          "position": "bottom-right",
           "asset": "sponsors/soflle.svg",
           "enabled": true,
           "box": {
-            "x": 0.0481,
-            "y": 0.9167,
+            "x": 0.5111,
+            "y": 0.849,
             "width": 0.4407,
-            "height": 0.0563
+            "height": 0.0542
           }
         },
         {
           "id": "sponsor-8hours-sg",
-          "position": "bottom-right",
+          "position": "bottom-left",
           "asset": "sponsors/8hours-sg.svg",
           "enabled": true,
           "box": {
-            "x": 0.5111,
-            "y": 0.9167,
+            "x": 0.0481,
+            "y": 0.9083,
             "width": 0.4407,
-            "height": 0.0563
+            "height": 0.0542
+          }
+        },
+        {
+          "id": "sponsor-im18-trading",
+          "position": "bottom-right",
+          "asset": "sponsors/im18-trading.svg",
+          "enabled": true,
+          "box": {
+            "x": 0.5111,
+            "y": 0.9083,
+            "width": 0.4407,
+            "height": 0.0542
           }
         }
       ],
@@ -331,11 +343,23 @@
         },
         {
           "id": "sponsor-8hours-sg",
-          "position": "bottom-center",
+          "position": "bottom-left",
           "asset": "sponsors/8hours-sg.svg",
           "enabled": true,
           "box": {
-            "x": 0.2749,
+            "x": 0.0401,
+            "y": 0.9116,
+            "width": 0.4503,
+            "height": 0.0571
+          }
+        },
+        {
+          "id": "sponsor-im18-trading",
+          "position": "bottom-right",
+          "asset": "sponsors/im18-trading.svg",
+          "enabled": true,
+          "box": {
+            "x": 0.5097,
             "y": 0.9116,
             "width": 0.4503,
             "height": 0.0571
@@ -394,6 +418,12 @@
       "id": "8hours-sg",
       "name": "8hours.sg",
       "asset": "sponsors/8hours-sg.svg",
+      "enabled": true
+    },
+    {
+      "id": "im18-trading",
+      "name": "I'm 18 Trading",
+      "asset": "sponsors/im18-trading.svg",
       "enabled": true
     }
   ]

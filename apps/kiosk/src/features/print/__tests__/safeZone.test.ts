@@ -40,8 +40,8 @@ describe('template print safe zone', () => {
     expect(template.print.safeMarginMm).toBeGreaterThanOrEqual(SAFE_MM);
   });
 
-  it('lists all four sponsors for the welcome row and both frames', () => {
-    expect(template.sponsors.map((s) => s.id)).toEqual(['accurova', 'royal-wings-travel', 'soflle', '8hours-sg']);
+  it('lists all five sponsors for the welcome row and both frames', () => {
+    expect(template.sponsors.map((s) => s.id)).toEqual(['accurova', 'royal-wings-travel', 'soflle', '8hours-sg', 'im18-trading']);
     for (const frame of template.frames) {
       const assets = frame.sponsorSlots.map((s) => s.asset);
       for (const sponsor of template.sponsors) expect(assets).toContain(sponsor.asset);
@@ -85,8 +85,8 @@ describe('template print safe zone', () => {
     // 52px of 1920 = 4.0mm of 148mm: the top tile band, credit text and the
     // sponsor chip grid (rows ending at y1868) sit inside it.
     expect(standardSvg).toContain('y="52"');
-    expect(standardSvg).toContain('y="1620"');
-    expect(standardSvg).toContain('M44 228H1036V1560');
+    expect(standardSvg).toContain('y="1500"');
+    expect(standardSvg).toContain('M44 228H1036V1440');
     expect(standardSvg).toContain('translate(396.5 66)');
     expect(standardSvg).toContain('PERANAKAN HERITAGE TOUR');
   });
@@ -98,6 +98,7 @@ describe('template print safe zone', () => {
     'sponsor-royal-wings-travel': 640 / 247,
     'sponsor-soflle': 520 / 190,
     'sponsor-8hours-sg': 640 / 253,
+    'sponsor-im18-trading': 780 / 380,
   };
   const MIN_LOGO_MM = 6;
 
@@ -140,14 +141,17 @@ describe('template print safe zone', () => {
     }
   });
 
-  it('lays standard sponsors out as an even 2x2 chip grid', () => {
+  it('lays standard sponsors out as a full-width Accurova chip over a 2x2 grid', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-standard-frame')!;
-    const boxes = frame.sponsorSlots.map((s) => s.box);
-    expect(boxes).toHaveLength(4);
-    expect(new Set(boxes.map((b) => b.width)).size).toBe(1);
-    expect(new Set(boxes.map((b) => b.height)).size).toBe(1);
-    expect(new Set(boxes.map((b) => b.x)).size).toBe(2);
-    expect(new Set(boxes.map((b) => b.y)).size).toBe(2);
+    const accurova = frame.sponsorSlots.find((s) => s.id === 'sponsor-accurova')!;
+    expect(accurova.box.width).toBeGreaterThanOrEqual(0.85);
+    const others = frame.sponsorSlots.filter((s) => s.id !== 'sponsor-accurova');
+    expect(others).toHaveLength(4);
+    expect(new Set(others.map((s) => s.box.width)).size).toBe(1);
+    expect(new Set(others.map((s) => s.box.height)).size).toBe(1);
+    expect(new Set(others.map((s) => s.box.x)).size).toBe(2);
+    expect(new Set(others.map((s) => s.box.y)).size).toBe(2);
+    expect(new Set(frame.sponsorSlots.map((s) => s.box.height)).size).toBe(1);
   });
 
   it('gives the wide Accurova wordmark a full-width strip chip', () => {
@@ -155,7 +159,7 @@ describe('template print safe zone', () => {
     const accurova = frame.sponsorSlots.find((s) => s.id === 'sponsor-accurova')!;
     expect(accurova.box.width).toBeGreaterThanOrEqual(0.85);
     const others = frame.sponsorSlots.filter((s) => s.id.startsWith('sponsor-') && s.id !== 'sponsor-accurova');
-    expect(others).toHaveLength(3);
+    expect(others).toHaveLength(4);
     expect(new Set(others.map((s) => s.box.width)).size).toBe(1);
     expect(new Set(others.map((s) => s.box.height)).size).toBe(1);
   });
