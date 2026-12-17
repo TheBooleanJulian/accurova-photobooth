@@ -31,9 +31,10 @@ export interface SponsorLayer {
   box: Rect;
   align?: 'left' | 'center' | 'right';
   /**
-   * Draw the logo on a clean cream chip (border + surface) so sponsor marks
-   * stay legible over busy frame artwork. The logo is fitted inside the
-   * chip's padded interior; the slot box itself is the chip.
+   * Group this logo into the single sponsor block: one bordered panel is
+   * drawn behind the union of all chipped slots and the logo is fitted
+   * inside its slot's padded interior, so sponsor marks stay legible over
+   * busy frame artwork without per-logo chips.
    */
   chip?: boolean;
 }
@@ -107,14 +108,26 @@ export function drawComposite(ctx: Context2D, input: CompositeInput): CompositeR
   ctx.drawImage(frame.source, 0, 0, output.width, output.height);
   layers.push('frame');
 
+  // Chipped sponsors share ONE block: a single bordered panel behind the
+  // union of their slots, logos fitted in their padded interiors with no
+  // per-logo chips, so frame artwork never shows between sponsor marks.
+  const chipped = (input.sponsors ?? []).filter((s) => s.chip);
+  if (chipped.length > 0) {
+    const x = Math.min(...chipped.map((s) => s.box.x));
+    const y = Math.min(...chipped.map((s) => s.box.y));
+    const right = Math.max(...chipped.map((s) => s.box.x + s.box.width));
+    const bottom = Math.max(...chipped.map((s) => s.box.y + s.box.height));
+    ctx.fillStyle = SPONSOR_CHIP_BORDER;
+    ctx.fillRect(x, y, right - x, bottom - y);
+    ctx.fillStyle = SPONSOR_CHIP_SURFACE;
+    ctx.fillRect(x + 2, y + 2, right - x - 4, bottom - y - 4);
+    layers.push('sponsor-panel');
+  }
+
   for (const sponsor of input.sponsors ?? []) {
     const { box } = sponsor;
     let logoBox = box;
     if (sponsor.chip) {
-      ctx.fillStyle = SPONSOR_CHIP_BORDER;
-      ctx.fillRect(box.x, box.y, box.width, box.height);
-      ctx.fillStyle = SPONSOR_CHIP_SURFACE;
-      ctx.fillRect(box.x + 2, box.y + 2, box.width - 4, box.height - 4);
       const padX = box.width * SPONSOR_CHIP_PAD.x;
       const padY = box.height * SPONSOR_CHIP_PAD.y;
       logoBox = { x: box.x + padX, y: box.y + padY, width: box.width - padX * 2, height: box.height - padY * 2 };

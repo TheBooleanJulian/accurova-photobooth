@@ -53,6 +53,26 @@ describe('PhotoboothApi (simulated transport)', () => {
     });
   });
 
+  it('times out a hung request instead of wedging callers forever', async () => {
+    vi.useFakeTimers();
+    try {
+      const { api } = client(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
+            );
+          }),
+      );
+      const pending = api.uploadResult('s1', new Blob(['x'], { type: 'image/jpeg' }));
+      const assertion = expect(pending).rejects.toMatchObject({ code: 'timeout' });
+      await vi.advanceTimersByTimeAsync(30_000);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('distinguishes network failures, cancellation and a missing API address', async () => {
     const offline = client(() => {
       throw new TypeError('Failed to fetch');
