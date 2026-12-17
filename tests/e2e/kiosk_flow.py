@@ -23,7 +23,26 @@ TEMPLATE = os.environ.get("TEMPLATE_ID", "little-red-dot-tours")
 SHOTS = os.environ.get("SCREENSHOT_DIR")
 
 
+def mark(label: str) -> None:
+    print(f"[e2e] {label}", flush=True)
+
+
 def main() -> int:
+    try:
+        return run()
+    except Exception:
+        import traceback
+
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            with open(summary, "a", encoding="utf-8") as fh:
+                fh.write("## e2e failure\n\n```\n")
+                fh.write(traceback.format_exc())
+                fh.write("\n```\n")
+        raise
+
+
+def run() -> int:
     with sync_playwright() as p:
         launch = {
             "args": ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--no-sandbox"],
@@ -46,6 +65,7 @@ def main() -> int:
             expect(button).to_be_visible(timeout=15_000)
             box = button.bounding_box()
             assert box is not None, f"{label}: Print button has no bounding box"
+            mark(f"{label}: box={box} viewport={page.viewport_size}")
             height = page.viewport_size["height"]
             assert box["y"] >= 0 and box["y"] + box["height"] <= height + 1, (
                 f"{label}: Print button at y={box['y']:.0f}..{box['y'] + box['height']:.0f} "
@@ -54,6 +74,7 @@ def main() -> int:
 
         page.goto(f"{KIOSK_URL}/kiosk/{TEMPLATE}")
         start = page.get_by_role("button", name="Start")
+        mark("welcome visible")
         expect(start).to_be_visible(timeout=20_000)
         # TBJ habit: the main menu shows the running build's version.
         version = page.get_by_test_id("app-version")
@@ -118,11 +139,14 @@ def main() -> int:
 
         # Print controls render in the DELIVERED state and fit iPad mini
         # portrait viewports without scrolling.
+        mark("strip print 834")
         assert_print_in_viewport("strip result 834x1112")
         page.set_viewport_size({"width": 744, "height": 1133})
+        mark("strip print 744")
         assert_print_in_viewport("strip result 744x1133")
         shot("6-result-print-744")
         page.set_viewport_size({"width": 768, "height": 1024})
+        mark("strip print 768")
         assert_print_in_viewport("strip result 768x1024")
 
         page.get_by_role("button", name="Done").click()
@@ -144,6 +168,7 @@ def main() -> int:
         expect(page.get_by_text("Happy with this photo?")).to_be_visible(timeout=15_000)
         page.get_by_role("button", name="Use this photo").click()
         expect(page.get_by_text("Scan to download")).to_be_visible(timeout=60_000)
+        mark("standard print 744")
         assert_print_in_viewport("standard result 744x1133")
         shot("7-result-standard-print")
         page.get_by_role("button", name="Done").click()
@@ -153,6 +178,7 @@ def main() -> int:
         page.get_by_role("button", name="Recent photos").click()
         expect(page.get_by_text("Recent photos").first).to_be_visible(timeout=15_000)
         page.locator("div.grid button").first.click()
+        mark("recent print 744")
         assert_print_in_viewport("recent reprint 744x1133")
         shot("8-recent-print")
         page.get_by_role("button", name="Close").click()
