@@ -30,6 +30,11 @@ export interface SessionError {
   retryable: boolean;
   /** The photograph itself is the problem: send the visitor back to the camera. */
   retake: boolean;
+  /**
+   * Short guest-safe diagnostic code (e.g. SEG_TIMEOUT) shown on the error
+   * screen so a field report names the failing step. Never carries internals.
+   */
+  ref?: string;
 }
 
 export interface SessionState {

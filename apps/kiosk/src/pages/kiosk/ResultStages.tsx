@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveBackground, selectableBackgrounds } from '../../features/backgrounds/BackgroundLibrary';
 import { renderFinalImage } from '../../features/compositing/Compositor';
 import { deliveryLink, deliveryQrSvg } from '../../features/delivery/qr';
@@ -9,6 +9,7 @@ import { ON_DEVICE, cutout } from '../../features/segmentation/onDevice';
 import { ApiError, api } from '../../services/api';
 import { playSuccess } from '../../features/sound/sfx';
 import { PrintControl } from './PrintControl';
+import { ShareButton } from './ShareButton';
 import { KioskButton, Screen, Spinner, Title, type KioskContext } from './ui';
 
 export function BackgroundStage({ ctx }: { ctx: KioskContext }) {
@@ -87,7 +88,7 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
   useEffect(() => {
     if (failed) return;
     if (!capture) {
-      send({ type: 'FAILED', error: { code: 'processing', retryable: false, retake: true } });
+      send({ type: 'FAILED', error: { code: 'processing', retryable: false, retake: true, ref: 'NO_CAPTURE' } });
       return;
     }
     const controller = new AbortController();
@@ -123,6 +124,9 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
     )
       .then((result) => {
         if (controller.signal.aborted) return;
+        // A fallback photo (background removal failed) is a normal result;
+        // the ref is for support logs, not the guest.
+        if (result.fallbackRef) console.info(`photobooth fallback compose: ${result.fallbackRef}`);
         onFinal(result.final.blob);
         if (result.delivery) {
           send({ type: 'DELIVERED', token: result.delivery.token, expiresAt: result.delivery.expiresAt });
@@ -135,7 +139,7 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
         const sessionError =
           error instanceof PipelineError
             ? error.sessionError
-            : ({ code: 'processing', retryable: true, retake: false } as const);
+            : ({ code: 'processing', retryable: true, retake: false, ref: 'UNEXPECTED' } as const);
         send({ type: 'FAILED', error: sessionError });
       });
     return () => controller.abort();
@@ -143,12 +147,13 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
   }, [failed, capture, captures, template, frame, session.backgroundId, session.shotBackgrounds, send, assetUrl, onFinal]);
 
   if (session.error) {
-    const { code, retryable, retake } = session.error;
+    const { code, retryable, retake, ref } = session.error;
     return (
       <Screen className="justify-center gap-12">
         <p role="alert" className="max-w-2xl text-3xl leading-snug">
           {t(`error.${code}`) || t('error.generic')}
         </p>
+        {ref && <p className="text-base opacity-50">ref: {ref}</p>}
         <div className="flex flex-col items-center gap-4">
           {retryable && <KioskButton onClick={() => send({ type: 'RETRY' })}>{t('action.retry')}</KioskButton>}
           {retake && <KioskButton onClick={() => send({ type: 'RETAKE' })}>{t('action.retake')}</KioskButton>}
@@ -176,6 +181,27 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
 export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage: Blob | null }) {
   const { template, t, session, send } = ctx;
   const token = session.delivery?.token ?? '';
+  const [autoSaved, setAutoSaved] = useState(false);
+  // Offline-aware result: in SELPHY Direct mode the tablet has no internet,
+  // so the QR cannot arrive until the booth reconnects. Lead with Print and
+  // Share then, and say so plainly instead of implying the link is moments away.
+  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
+  const [pendingLong, setPendingLong] = useState(false);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+  useEffect(() => {
+    if (token) return;
+    const timer = setTimeout(() => setPendingLong(true), 6000);
+    return () => clearTimeout(timer);
+  }, [token]);
+  const savedForRef = useRef<string | null>(null);
   const [qr, setQr] = useState('');
   const [localUrl, setLocalUrl] = useState<string | null>(null);
   // The queued upload behind this result, while its token is still on its way.
@@ -214,10 +240,40 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
     return () => URL.revokeObjectURL(objectUrl);
   }, [finalImage]);
 
+  // Keep a copy on the tablet: iOS web cannot write silently to Photos, so
+  // the composed JPEG downloads once to Files/Downloads as soon as it is
+  // ready, and Share → Save Image (one tap, below) covers Photos. Guarded
+  // per delivery so reloads and re-renders never download twice.
+  useEffect(() => {
+    if (!finalImage) return;
+    const key = session.localDeliveryId ?? (token || null);
+    if (!key || savedForRef.current === key) return;
+    savedForRef.current = key;
+    try {
+      if (sessionStorage.getItem(`pb-autosave:${key}`)) return;
+      sessionStorage.setItem(`pb-autosave:${key}`, '1');
+    } catch {
+      // Storage unavailable: the ref guard still prevents repeats this mount.
+    }
+    const url = URL.createObjectURL(finalImage);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'photobooth-photo.jpg';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    setAutoSaved(true);
+  }, [finalImage, session.localDeliveryId, token]);
+
+  // Stable identity so PrintControl's prepare-ahead effect does not refire.
+  const remotePhoto = useCallback(async () => (await fetch(api.downloadUrl(token))).blob(), [token]);
+
   // After a reload the rendered image is restored from IndexedDB; the
   // delivered copy is only a fallback for sessions composed before that.
   const imageUrl = localUrl ?? (token ? api.downloadUrl(token) : null);
   const uploadFailed = !token && queued?.status === 'failed';
+  const offlineMode = !token && !uploadFailed && (!online || pendingLong);
 
   return (
     // Scrollable as a backstop: on short portrait viewports the photo row
@@ -240,9 +296,9 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
             </>
           ) : (
             <div className="flex w-full max-w-72 flex-col items-center gap-4 rounded-2xl bg-[var(--k-surface)] p-6 text-center shadow-lg">
-              {!uploadFailed && <Spinner />}
+              {!uploadFailed && !offlineMode && <Spinner />}
               <p className="text-xl leading-snug opacity-85" aria-live="polite">
-                {uploadFailed ? t('result.uploadFailed') : t('result.uploadQueued')}
+                {uploadFailed ? t('result.uploadFailed') : offlineMode ? t('result.offlineNote') : t('result.uploadQueued')}
               </p>
             </div>
           )}
@@ -257,9 +313,11 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
             template={template}
             frameId={session.frameId ?? template.defaultFrameId}
             t={t}
-            photo={finalImage ?? (async () => (await fetch(api.downloadUrl(token))).blob())}
+            photo={finalImage ?? remotePhoto}
           />
         )}
+        <ShareButton blob={finalImage} t={t} />
+        {autoSaved && <p className="max-w-xl text-base leading-snug opacity-75">{t('result.savedNote')}</p>}
         <KioskButton onClick={() => send({ type: 'DONE' })}>{t('result.done')}</KioskButton>
       </div>
     </Screen>

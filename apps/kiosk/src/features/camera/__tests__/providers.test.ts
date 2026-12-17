@@ -3,7 +3,8 @@ import { CameraManager } from '../CameraManager';
 import { ImageCaptureProvider, type ImageCaptureLike } from '../ImageCaptureProvider';
 import { NativeCaptureProvider } from '../NativeCaptureProvider';
 import { SimulatedCaptureProvider } from '../SimulatedCaptureProvider';
-import { StreamCaptureProvider } from '../StreamCaptureProvider';
+import { drawFrame, StreamCaptureProvider, type FrameContext } from '../StreamCaptureProvider';
+import { frontFramesMirrored } from '../mirroredFrames';
 import { CameraError } from '../types';
 import { FakeTrack, fakeMediaDevices, jpeg } from './fakes';
 
@@ -164,6 +165,89 @@ describe('NativeCaptureProvider (simulated)', () => {
   });
 });
 
+/** A 2D context fake that tracks the current transform and where drawImage lands. */
+class FakeFrameContext implements FrameContext {
+  private m = [1, 0, 0, 1, 0, 0]; // a, b, c, d, e, f
+  private stack: number[][] = [];
+  drawn: Array<{ left: number; right: number; sourceLeftAt: number; sourceRightAt: number }> = [];
+
+  save() {
+    this.stack.push([...this.m]);
+  }
+  restore() {
+    this.m = this.stack.pop() ?? this.m;
+  }
+  translate(x: number, y: number) {
+    const [a, b, c, d, e, f] = this.m;
+    this.m = [a!, b!, c!, d!, a! * x + c! * y + e!, b! * x + d! * y + f!];
+  }
+  scale(x: number, y: number) {
+    const [a, b, c, d, e, f] = this.m;
+    this.m = [a! * x, b! * x, c! * y, d! * y, e!, f!];
+  }
+  drawImage(_source: CanvasImageSource, dx: number, _dy: number, dw: number) {
+    const x0 = this.mapX(dx);
+    const x1 = this.mapX(dx + dw);
+    this.drawn.push({
+      left: Math.min(x0, x1),
+      right: Math.max(x0, x1),
+      sourceLeftAt: x0,
+      sourceRightAt: x1,
+    });
+  }
+  /** Where a source pixel column lands on the canvas. */
+  mapX(x: number): number {
+    return this.m[0]! * x + this.m[4]!;
+  }
+}
+
+describe('drawFrame orientation', () => {
+  const source = {} as CanvasImageSource;
+
+  it('draws unmirrored frames straight through', () => {
+    const ctx = new FakeFrameContext();
+    drawFrame(ctx, source, 1080, 1920, false);
+    expect(ctx.drawn).toEqual([{ left: 0, right: 1080, sourceLeftAt: 0, sourceRightAt: 1080 }]);
+    expect(ctx.mapX(0)).toBe(0); // transform restored afterwards
+  });
+
+  it('un-mirrors a mirrored source: the left edge lands on the right', () => {
+    const ctx = new FakeFrameContext();
+    drawFrame(ctx, source, 1080, 1920, true);
+    // The image still fills the canvas, but reversed: an asymmetric marker
+    // (text, a raised hand) at the source's left appears at the right,
+    // which is what turns an iOS-mirrored frame back to true orientation.
+    expect(ctx.drawn).toEqual([{ left: 0, right: 1080, sourceLeftAt: 1080, sourceRightAt: 0 }]);
+    expect(ctx.mapX(0)).toBe(0); // save/restore leaves no transform behind
+  });
+});
+
+describe('frontFramesMirrored', () => {
+  it('is true on iOS, including iPadOS desktop-UA', () => {
+    expect(frontFramesMirrored({ userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)', platform: 'iPad', maxTouchPoints: 5 })).toBe(true);
+    expect(frontFramesMirrored({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5 })).toBe(true);
+    expect(frontFramesMirrored({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 })).toBe(true);
+  });
+
+  it('is false on Android and desktop', () => {
+    expect(frontFramesMirrored({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9)', platform: 'Linux armv8l', maxTouchPoints: 5 })).toBe(false);
+    expect(frontFramesMirrored({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 0 })).toBe(false);
+    expect(frontFramesMirrored({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32', maxTouchPoints: 0 })).toBe(false);
+  });
+});
+
+describe('StreamCaptureProvider flipHorizontal', () => {
+  it('records the un-mirroring in capture metadata', async () => {
+    const manager = await liveManager();
+    const provider = new StreamCaptureProvider(manager, () => ({ videoWidth: 1080, videoHeight: 1920, readyState: 4 }), {
+      encode: async () => jpeg(10),
+      flipHorizontal: true,
+    });
+    const image = await provider.capture();
+    expect(image.metadata?.flippedHorizontal).toBe(true);
+  });
+});
+
 describe('SimulatedCaptureProvider', () => {
   it('tags its output as simulated', async () => {
     const provider = new SimulatedCaptureProvider({ width: 3000, height: 4000 });
@@ -172,5 +256,51 @@ describe('SimulatedCaptureProvider', () => {
     expect(image.width).toBe(3000);
     await provider.dispose();
     expect(provider.disposed).toBe(true);
+  });
+});
+
+describe('drawFrame raster orientation (asymmetric pattern)', () => {
+  /** A 4-pixel rasterizer: applies the transform to each source pixel for real. */
+  class RasterContext implements FrameContext {
+    pixels = [0, 0, 0, 0];
+    private a = 1;
+    private e = 0;
+    private stack: Array<[number, number]> = [];
+    save() {
+      this.stack.push([this.a, this.e]);
+    }
+    restore() {
+      const s = this.stack.pop();
+      if (s) [this.a, this.e] = s;
+    }
+    translate(x: number) {
+      this.e += this.a * x;
+    }
+    scale(x: number) {
+      this.a *= x;
+    }
+    drawImage(source: CanvasImageSource, dx: number, _dy: number, dw: number) {
+      const src = (source as unknown as { pixels: number[] }).pixels;
+      src.forEach((value, i) => {
+        const dest = Math.floor(this.a * (dx + (i + 0.5) * (dw / src.length)) + this.e);
+        this.pixels[dest] = value;
+      });
+    }
+  }
+
+  const pattern = { pixels: [1, 2, 3, 4] } as unknown as CanvasImageSource;
+
+  it('keeps pixel order for true-orientation frames', () => {
+    const ctx = new RasterContext();
+    drawFrame(ctx, pattern, 4, 1, false);
+    expect(ctx.pixels).toEqual([1, 2, 3, 4]);
+  });
+
+  it('reverses pixel order when un-mirroring — the shared capture both frames use', () => {
+    // Capture happens once, before either frame is composed, so this single
+    // reversal is what makes the strip AND the standard card true orientation.
+    const ctx = new RasterContext();
+    drawFrame(ctx, pattern, 4, 1, true);
+    expect(ctx.pixels).toEqual([4, 3, 2, 1]);
   });
 });
