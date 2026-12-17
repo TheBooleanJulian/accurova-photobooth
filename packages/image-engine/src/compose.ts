@@ -30,7 +30,18 @@ export interface SponsorLayer {
   /** Slot rectangle in canvas pixels; the logo is fitted inside, aspect ratio preserved. */
   box: Rect;
   align?: 'left' | 'center' | 'right';
+  /**
+   * Draw the logo on a clean cream chip (border + surface) so sponsor marks
+   * stay legible over busy frame artwork. The logo is fitted inside the
+   * chip's padded interior; the slot box itself is the chip.
+   */
+  chip?: boolean;
 }
+
+/** Chip padding as a fraction of the slot box, mirrored by the legibility tests. */
+export const SPONSOR_CHIP_PAD = { x: 0.05, y: 0.06 } as const;
+const SPONSOR_CHIP_BORDER = '#D9C6A5';
+const SPONSOR_CHIP_SURFACE = '#FFFBF3';
 
 /** One visitor photo in one window (photo strips have several). */
 export interface CompositeShot {
@@ -97,7 +108,18 @@ export function drawComposite(ctx: Context2D, input: CompositeInput): CompositeR
   layers.push('frame');
 
   for (const sponsor of input.sponsors ?? []) {
-    const fitted = fitContain(sponsor.image, sponsor.box, sponsor.align);
+    const { box } = sponsor;
+    let logoBox = box;
+    if (sponsor.chip) {
+      ctx.fillStyle = SPONSOR_CHIP_BORDER;
+      ctx.fillRect(box.x, box.y, box.width, box.height);
+      ctx.fillStyle = SPONSOR_CHIP_SURFACE;
+      ctx.fillRect(box.x + 2, box.y + 2, box.width - 4, box.height - 4);
+      const padX = box.width * SPONSOR_CHIP_PAD.x;
+      const padY = box.height * SPONSOR_CHIP_PAD.y;
+      logoBox = { x: box.x + padX, y: box.y + padY, width: box.width - padX * 2, height: box.height - padY * 2 };
+    }
+    const fitted = fitContain(sponsor.image, logoBox, sponsor.align);
     ctx.drawImage(sponsor.image.source, fitted.x, fitted.y, fitted.width, fitted.height);
     layers.push(`sponsor:${sponsor.id}`);
   }

@@ -16,6 +16,16 @@
   whole booth run offline after one online warm-up session.
 
 ### Changed
+- I'm 18 Trading joins the sponsor lockup (official mark from 18trading.com
+  with its name set beside it).
+- The template now names the experience: "Peranakan Heritage Tour" appears
+  under the Little Red Dot Tours branding on the welcome screen and on both
+  print frames.
+- Sponsor logos are now legible at print size: both frames carry cream-chip
+  lockups (each logo prints at least 6mm tall on 4R), the
+  standard frame's photo window is slightly shorter to fund the footer, the
+  SOFLLE roundel is replaced by a horizontal wordmark, and the welcome
+  screen shows the same chips at readable size.
 - Delivery Worker keeps a publicity copy of every final photo under `publicity/`
   for Accurova and Little Red Dot Tours; the visitor's link still expires after
   24 hours. The booth notice and download page say so and give the removal
