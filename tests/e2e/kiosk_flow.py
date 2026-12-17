@@ -33,13 +33,43 @@ def main() -> int:
     except Exception:
         import traceback
 
+        tb = traceback.format_exc()
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary:
             with open(summary, "a", encoding="utf-8") as fh:
                 fh.write("## e2e failure\n\n```\n")
-                fh.write(traceback.format_exc())
+                fh.write(tb)
                 fh.write("\n```\n")
+        post_pr_comment(tb)
         raise
+
+
+def post_pr_comment(tb: str) -> None:
+    """TEMP diagnostic: mirror the failure traceback to the PR (CI logs are hard to reach)."""
+    token = os.environ.get("GITHUB_TOKEN")
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    if not (token and event_path and repo):
+        return
+    try:
+        import json
+        import urllib.request
+
+        with open(event_path, encoding="utf-8") as fh:
+            pr = json.load(fh).get("pull_request") or {}
+        number = pr.get("number")
+        if not number:
+            return
+        body = "## e2e failure (diagnostic)\n\n```\n" + tb[-6000:] + "\n```"
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/{repo}/issues/{number}/comments",
+            data=json.dumps({"body": body}).encode(),
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+            method="POST",
+        )
+        urllib.request.urlopen(req, timeout=20)
+    except Exception as exc:  # diagnostics must never mask the real failure
+        print(f"[e2e] could not post PR comment: {exc}", flush=True)
 
 
 def run() -> int:
