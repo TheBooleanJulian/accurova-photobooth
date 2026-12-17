@@ -87,7 +87,7 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col gap-6 bg-[var(--k-bg)] px-8 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]"
+      className="fixed inset-0 z-50 flex flex-col gap-6 overflow-y-auto bg-[var(--k-bg)] px-8 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]"
       onPointerDown={() => setTouched((n) => n + 1)}
     >
       <Title>{t('history.title')}</Title>
@@ -97,13 +97,13 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
           <img
             src={localUrls[selected.token] ?? api.downloadUrl(selected.token)}
             alt=""
-            className="h-full max-w-[55%] rounded-xl object-contain shadow-2xl"
+            className="max-h-full min-h-0 max-w-[55%] rounded-xl object-contain shadow-2xl"
             onError={() => {
               imageGone(selected.token);
               if (navigator.onLine && !localUrls[selected.token]) setSelected(null);
             }}
           />
-          <div className="flex max-w-[38%] flex-col items-center gap-4">
+          <div className="flex max-w-[38%] min-h-0 flex-col items-center gap-4">
             {/* Generated locally by the QR library from the delivery link: trusted markup. */}
             <div
               className="w-full max-w-72 overflow-hidden rounded-2xl bg-[var(--k-surface)] p-3 shadow-lg [&>svg]:h-auto [&>svg]:w-full"
@@ -112,7 +112,7 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
             <p className="text-xl">{t('history.scan')}</p>
             <PrintControl
               template={template}
-              frameId={selected.frameId ?? null}
+              frameId={selected.frameId ?? template.defaultFrameId}
               t={t}
               photo={selectedBlob ?? photoFor(selected)}
             />
@@ -147,7 +147,7 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
         </div>
       )}
 
-      <div className="flex justify-center gap-5">
+      <div className="flex shrink-0 justify-center gap-5">
         {selected && (
           <KioskButton variant="secondary" onClick={() => setSelected(null)}>
             {t('history.back')}

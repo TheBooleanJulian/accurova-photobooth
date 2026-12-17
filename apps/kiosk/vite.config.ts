@@ -73,7 +73,19 @@ function templatePrecacheEntries(): { url: string; revision: string }[] {
   return entries;
 }
 
+const appVersion = (JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')) as { version: string }).version;
+const buildCommit = (
+  process.env.WORKERS_CI_COMMIT_SHA ??
+  process.env.CF_PAGES_COMMIT_SHA ??
+  process.env.GITHUB_SHA ??
+  'dev'
+).slice(0, 7);
+
 export default defineConfig(({ mode }) => ({
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+    __BUILD_COMMIT__: JSON.stringify(buildCommit),
+  },
   plugins: [
     react(),
     tailwindcss(),
