@@ -220,11 +220,15 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
   const uploadFailed = !token && queued?.status === 'failed';
 
   return (
-    <Screen className="justify-between gap-6">
+    // Scrollable as a backstop: on short portrait viewports the photo row
+    // shrinks first, and Print + Done stay reachable instead of clipping.
+    <Screen className="justify-between gap-4 overflow-y-auto">
       <Title>{token ? t('result.title') : t('result.readyTitle')}</Title>
-      <div className="flex min-h-0 w-full flex-1 items-center justify-center gap-10">
-        {imageUrl && <img src={imageUrl} alt="" className="h-full max-w-[55%] rounded-xl object-contain shadow-2xl" />}
-        <div className="flex max-w-[38%] flex-col items-center gap-5">
+      <div className="flex min-h-0 w-full flex-1 items-center justify-center gap-6 sm:gap-10">
+        {imageUrl && (
+          <img src={imageUrl} alt="" className="max-h-full min-h-0 max-w-[55%] rounded-xl object-contain shadow-2xl" />
+        )}
+        <div className="flex max-w-[38%] min-h-0 flex-col items-center gap-4">
           {token ? (
             <>
               {/* Generated locally by the QR library from the delivery link: trusted markup. */}
@@ -244,7 +248,10 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
           )}
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-8">
+      {/* Print controls sit directly under the photo/QR row, Done last, so
+          staff print first and finish second. Renders in both the COMPOSED
+          (upload queued) and DELIVERED (QR shown) states. */}
+      <div className="flex shrink-0 flex-col items-center gap-4">
         {(finalImage || token) && (
           <PrintControl
             template={template}

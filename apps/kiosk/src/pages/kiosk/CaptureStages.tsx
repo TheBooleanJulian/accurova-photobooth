@@ -16,6 +16,7 @@ import { resolveBackground } from '../../features/backgrounds/BackgroundLibrary'
 import { renderFinalImage } from '../../features/compositing/Compositor';
 import { ON_DEVICE, cutout, drawLivePreview, liveWork, loadSegmenter } from '../../features/segmentation/onDevice';
 import { playShutter, playTick } from '../../features/sound/sfx';
+import { APP_VERSION_LABEL } from '../../version';
 import { HistoryPanel } from './HistoryPanel';
 import { FloatingLogo, WelcomeBackdrop } from './WelcomeAmbience';
 import { KioskButton, PositioningGuide, Screen, Spinner, Title, type KioskContext } from './ui';
@@ -72,6 +73,11 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
 
       <div className="relative flex flex-col items-center gap-4">
         <p className="max-w-2xl text-base leading-relaxed opacity-70">{t('welcome.privacy')}</p>
+        {/* TBJ habit: every app shows its version on the main menu so the
+            running build is identifiable at a glance during support. */}
+        <p className="text-sm opacity-50" data-testid="app-version">
+          {APP_VERSION_LABEL}
+        </p>
       </div>
       {showHistory && <HistoryPanel ctx={ctx} onClose={closeHistory} />}
     </Screen>

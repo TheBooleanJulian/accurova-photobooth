@@ -12,6 +12,7 @@ without it Playwright uses the installed Google Chrome channel.
 """
 
 import os
+import re
 import sys
 import time
 
@@ -39,9 +40,25 @@ def main() -> int:
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         shot = lambda name: SHOTS and page.screenshot(path=os.path.join(SHOTS, f"{name}.png"))  # noqa: E731
 
+        def assert_print_in_viewport(label: str) -> None:
+            """Print must be on screen without scrolling (iPad mini portrait regression)."""
+            button = page.get_by_role("button", name="Print", exact=True)
+            expect(button).to_be_visible(timeout=15_000)
+            box = button.bounding_box()
+            assert box is not None, f"{label}: Print button has no bounding box"
+            height = page.viewport_size["height"]
+            assert box["y"] >= 0 and box["y"] + box["height"] <= height + 1, (
+                f"{label}: Print button at y={box['y']:.0f}..{box['y'] + box['height']:.0f} "
+                f"outside viewport height {height}"
+            )
+
         page.goto(f"{KIOSK_URL}/kiosk/{TEMPLATE}")
         start = page.get_by_role("button", name="Start")
         expect(start).to_be_visible(timeout=20_000)
+        # TBJ habit: the main menu shows the running build's version.
+        version = page.get_by_test_id("app-version")
+        expect(version).to_be_visible()
+        expect(version).to_have_text(re.compile(r"v\d+\.\d+\.\d+ · \S+"))
         shot("1-welcome")
 
         # Language switch changes the visitor copy.
@@ -99,9 +116,46 @@ def main() -> int:
         expect(page.locator("main svg path").first).to_be_attached()  # the QR code
         shot("5-result")
 
+        # Print controls render in the DELIVERED state and fit iPad mini
+        # portrait viewports without scrolling.
+        assert_print_in_viewport("strip result 834x1112")
+        page.set_viewport_size({"width": 744, "height": 1133})
+        assert_print_in_viewport("strip result 744x1133")
+        shot("6-result-print-744")
+        page.set_viewport_size({"width": 768, "height": 1024})
+        assert_print_in_viewport("strip result 768x1024")
+
         page.get_by_role("button", name="Done").click()
         expect(page.get_by_text("Thank you!")).to_be_visible()
         expect(start).to_be_visible(timeout=15_000)  # automatic reset
+
+        # Second session on the one-photo standard frame at iPad mini size:
+        # its result must offer Print too (regression: print.frames excluded it).
+        page.set_viewport_size({"width": 744, "height": 1133})
+        start.click()
+        page.get_by_role("button", name="I'm ready").click()
+        expect(page.get_by_text("Choose your photo frame")).to_be_visible(timeout=15_000)
+        page.get_by_role("button", name="classic (1 photo)").click()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Emerald Hill shophouse row").click()
+        page.get_by_role("button", name="Continue").click()
+        expect(take).to_be_enabled(timeout=15_000)
+        take.click()
+        expect(page.get_by_text("Happy with this photo?")).to_be_visible(timeout=15_000)
+        page.get_by_role("button", name="Use this photo").click()
+        expect(page.get_by_text("Scan to download")).to_be_visible(timeout=60_000)
+        assert_print_in_viewport("standard result 744x1133")
+        shot("7-result-standard-print")
+        page.get_by_role("button", name="Done").click()
+        expect(start).to_be_visible(timeout=15_000)
+
+        # Reprint from Recent photos at the same viewport.
+        page.get_by_role("button", name="Recent photos").click()
+        expect(page.get_by_text("Recent photos").first).to_be_visible(timeout=15_000)
+        page.locator("div.grid button").first.click()
+        assert_print_in_viewport("recent reprint 744x1133")
+        shot("8-recent-print")
+        page.get_by_role("button", name="Close").click()
 
         browser.close()
         if errors:

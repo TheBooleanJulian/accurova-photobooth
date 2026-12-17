@@ -26,23 +26,25 @@ export function PrintControl({
   if (!printer.available) return null;
   const perSheet = template.print?.copies ?? 2;
   const step = (delta: number) => setSheets((n) => Math.min(MAX_SHEETS, Math.max(1, n + delta)));
-  const stepper = 'grid size-14 place-items-center rounded-full border-2 border-[var(--k-primary)] text-3xl text-[var(--k-primary)] disabled:opacity-30';
+  const stepper = 'grid size-12 place-items-center rounded-full border-2 border-[var(--k-primary)] text-2xl text-[var(--k-primary)] disabled:opacity-30';
+  // Stacked (stepper row, then Print) so the control fits the narrow
+  // Recent-photos column as well as the full-width result screen.
   return (
-    <div className="flex flex-col items-center gap-2">
-      <div className="flex items-center gap-4">
+    <div className="flex flex-col items-center gap-3">
+      <div className="flex items-center gap-3">
         <button type="button" className={stepper} onClick={() => step(-1)} disabled={sheets <= 1} aria-label="−">
           −
         </button>
-        <span className="min-w-40 text-center text-xl" aria-live="polite">
+        <span className="min-w-28 text-center text-lg" aria-live="polite">
           {t('print.sheets', { n: sheets, strips: sheets * perSheet })}
         </span>
         <button type="button" className={stepper} onClick={() => step(1)} disabled={sheets >= MAX_SHEETS} aria-label="+">
           +
         </button>
-        <KioskButton variant="secondary" disabled={printer.busy} onClick={() => void printer.print(photo, sheets)}>
-          {printer.busy ? t('print.preparing') : t('print.button')}
-        </KioskButton>
       </div>
+      <KioskButton variant="secondary" disabled={printer.busy} onClick={() => void printer.print(photo, sheets)}>
+        {printer.busy ? t('print.preparing') : t('print.button')}
+      </KioskButton>
       {printer.failed && <p className="text-lg opacity-80">{t('print.failed')}</p>}
     </div>
   );
