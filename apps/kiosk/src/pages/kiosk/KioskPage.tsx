@@ -6,6 +6,7 @@ import { frameOutputSize } from '../../features/compositing/Compositor';
 import { useUploadQueueDrain } from '../../features/delivery/useUploadQueue';
 import type { QueuedDelivery } from '../../features/delivery/uploadQueue';
 import { addHistory } from '../../features/history/history';
+import { setBgmMuted, startBgm, stopBgm } from '../../features/sound/bgm';
 import { unlockSound } from '../../features/sound/sfx';
 import { FrameEngine, FrameError, type LoadedFrame } from '../../features/frames';
 import { createTranslate, type Translate } from '../../features/i18n/strings';
@@ -132,6 +133,9 @@ function Kiosk({ template, frames, store }: Booth) {
   const shotImages = useStore(store, (state) => state.shotImages);
   const finalImage = useStore(store, (state) => state.finalImage);
   const [strings, setStrings] = useState<LocaleStrings>({});
+  const [musicOn, setMusicOn] = useState(true);
+  const [tabVisible, setTabVisible] = useState(true);
+  const unlockedRef = useRef(false);
   const rootRef = useRef<HTMLElement>(null);
 
   const send = useCallback((event: SessionEvent) => store.getState().send(event), [store]);
@@ -228,6 +232,23 @@ function Kiosk({ template, frames, store }: Booth) {
     ),
   );
 
+  // Background music: welcome through capture, quiet or off elsewhere. It
+  // can only start after the first tap (Safari audio rules), pauses while
+  // the tab is hidden, and stops for processing/result/complete so it never
+  // competes with printing or the success chime.
+  useEffect(() => {
+    const onVisibility = () => setTabVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+  const musicStage = ['welcome', 'instructions', 'frame', 'camera', 'review', 'background'].includes(session.stage);
+  useEffect(() => {
+    setBgmMuted(!musicOn);
+    if (musicOn && musicStage && tabVisible && unlockedRef.current) startBgm();
+    else stopBgm();
+  }, [musicOn, musicStage, tabVisible, session.stage]);
+  useEffect(() => () => stopBgm(), []);
+
   const frame = frames.find((f) => f.config.id === session.frameId) ?? frames[0]!;
   const ctx: KioskContext = { template, frame, frames, t, session, store, send, assetUrl };
 
@@ -238,7 +259,13 @@ function Kiosk({ template, frames, store }: Booth) {
       className="h-full w-full touch-manipulation overflow-hidden select-none"
       onContextMenu={(event) => event.preventDefault()}
       // Safari only plays audio after a tap; every tap unlocks it (cheap when already running).
-      onPointerDown={unlockSound}
+      onPointerDown={() => {
+        unlockSound();
+        if (!unlockedRef.current) {
+          unlockedRef.current = true;
+          if (musicOn && musicStage) startBgm();
+        }
+      }}
     >
       {session.stage === 'welcome' && <WelcomeStage ctx={ctx} onLocale={(locale) => send({ type: 'SET_LOCALE', locale })} />}
       {session.stage === 'instructions' && <InstructionsStage ctx={ctx} />}
@@ -251,6 +278,14 @@ function Kiosk({ template, frames, store }: Booth) {
       )}
       {session.stage === 'result' && <ResultStage ctx={ctx} finalImage={finalImage} />}
       {session.stage === 'complete' && <CompleteStage ctx={ctx} />}
+      <button
+        type="button"
+        aria-pressed={!musicOn}
+        onClick={() => setMusicOn((on) => !on)}
+        className="fixed right-4 bottom-4 z-40 min-h-11 rounded-full border-2 border-[var(--k-primary)] bg-[var(--k-surface)]/85 px-5 text-base text-[var(--k-primary)]"
+      >
+        {musicOn ? t('sound.musicOff') : t('sound.musicOn')}
+      </button>
       {idleWarning && <IdleWarning t={t} onStay={stillHere} onTimeout={giveUp} />}
     </main>
   );

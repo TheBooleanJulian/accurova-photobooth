@@ -6,6 +6,7 @@ import {
   drawComposite,
   fitContain,
   outputSize,
+  padToAspect,
   parseAspectRatio,
   placeSubject,
   type CanvasLike,
@@ -232,5 +233,51 @@ describe('composeFinal', () => {
     const { ctx } = recordingContext();
     const canvas: CanvasLike = { width: 0, height: 0, getContext: () => ctx, toBlob: (callback) => callback(null) };
     await expect(composeFinal(input(), { createCanvas: () => canvas })).rejects.toThrow(/could not be encoded/);
+  });
+});
+
+describe('padToAspect', () => {
+  it('pads a 9:16 card to the 4R ratio with side padding only', () => {
+    const padded = padToAspect({ width: 1080, height: 1920 }, 100 / 148);
+    expect(padded.size).toEqual({ width: 1297, height: 1920 });
+    expect(padded.offset).toEqual({ x: 109, y: 0 });
+    expect(padded.size.width / padded.size.height).toBeCloseTo(100 / 148, 3);
+  });
+
+  it('pads top and bottom when the card is too wide, and no-ops when it already matches', () => {
+    expect(padToAspect({ width: 1920, height: 1080 }, 100 / 148)).toEqual({
+      size: { width: 1920, height: 2842 },
+      offset: { x: 0, y: 881 },
+    });
+    expect(padToAspect({ width: 1000, height: 1480 }, 100 / 148)).toEqual({
+      size: { width: 1000, height: 1480 },
+      offset: { x: 0, y: 0 },
+    });
+  });
+});
+
+describe('composeFinal print padding', () => {
+  it('renders the card centred on a 4R-ratio canvas filled with the pad colour', async () => {
+    const { ctx, calls } = recordingContext();
+    const canvas: CanvasLike = {
+      width: 0,
+      height: 0,
+      getContext: () => ctx,
+      toBlob: (callback) => callback(new Blob(['jpeg'], { type: 'image/jpeg' })),
+    };
+    let created: { width: number; height: number } | null = null;
+    const result = await composeFinal(input(), {
+      createCanvas: (size) => {
+        created = size;
+        return Object.assign(canvas, size);
+      },
+      padToAspect: { aspect: 100 / 148, color: '#F7F0E3' },
+    });
+    expect(created).toEqual({ width: 1297, height: 1920 });
+    expect(calls[0]).toEqual(['fillRect', 0, 0, 1297, 1920]);
+    expect(calls).toContainEqual(['translate', 109, 0]);
+    // The frame artwork itself is drawn unscaled, at its own size.
+    expect(calls).toContainEqual(['drawImage', 'FRAME', 0, 0, 1080, 1920]);
+    expect(result).toMatchObject({ width: 1297, height: 1920 });
   });
 });

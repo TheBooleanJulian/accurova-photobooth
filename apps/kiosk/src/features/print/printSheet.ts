@@ -48,8 +48,7 @@ export async function buildPrintSheet(photo: Blob, spec: PrintSheetSpec): Promis
 const STYLE_ID = 'photobooth-print-style';
 const ROOT_ID = 'photobooth-print-root';
 
-/** Opens the system print dialog with `sheets` copies of `sheet`, one per page of the given paper size. */
-export async function printImage(sheet: Blob, paper: { widthMm: number; heightMm: number }, sheets = 1): Promise<void> {
+function ensurePrintStyle(paper: { widthMm: number; heightMm: number }): void {
   let style = document.getElementById(STYLE_ID);
   if (!style) {
     style = document.createElement('style');
@@ -60,13 +59,34 @@ export async function printImage(sheet: Blob, paper: { widthMm: number; heightMm
     #${ROOT_ID} { display: none; }
     @media print {
       @page { size: ${paper.widthMm}mm ${paper.heightMm}mm; margin: 0; }
-      html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+      html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; height: ${paper.heightMm}mm; overflow: hidden; }
       body > *:not(#${ROOT_ID}) { display: none !important; }
       #${ROOT_ID} { display: block !important; }
-      #${ROOT_ID} img { display: block; width: ${paper.widthMm}mm; height: ${paper.heightMm}mm; object-fit: contain; break-after: page; page-break-after: always; }
+      #${ROOT_ID} img { display: block; width: ${paper.widthMm}mm; height: calc(${paper.heightMm}mm - 0.5mm); object-fit: contain; break-after: page; page-break-after: always; }
       #${ROOT_ID} img:last-child { break-after: auto; page-break-after: auto; }
     }`;
+}
 
+/** A print sheet mounted and decoded, ready to print from inside a tap handler. */
+export interface PreparedPrint {
+  /** Object URL of the sheet image (for the on-screen fallback view). */
+  url: string;
+  /** Synchronous: opens the system print dialog. Must be called from a tap. */
+  print(): void;
+  dispose(): void;
+}
+
+/**
+ * Mounts `sheets` copies of `sheet` as the print document and waits for them
+ * to decode. Do this BEFORE the tap: iPadOS Safari drops window.print()
+ * calls that arrive after an await, outside the tap's gesture context.
+ */
+export async function preparePrint(
+  sheet: Blob,
+  paper: { widthMm: number; heightMm: number },
+  sheets = 1,
+): Promise<PreparedPrint> {
+  ensurePrintStyle(paper);
   document.getElementById(ROOT_ID)?.remove();
   const root = document.createElement('div');
   root.id = ROOT_ID;
@@ -78,14 +98,25 @@ export async function printImage(sheet: Blob, paper: { widthMm: number; heightMm
     return img;
   });
   document.body.appendChild(root);
-  try {
-    await Promise.all(pages.map((img) => img.decode()));
-    window.print();
-  } finally {
-    // Safari's print() returns once the sheet is dismissed; keep the image a moment longer to be safe.
-    setTimeout(() => {
+  await Promise.all(pages.map((img) => img.decode().catch(() => undefined)));
+  let disposed = false;
+  return {
+    url,
+    print() {
+      if (!disposed) window.print();
+    },
+    dispose() {
+      disposed = true;
       root.remove();
       URL.revokeObjectURL(url);
-    }, 60_000);
-  }
+    },
+  };
+}
+
+/** Opens the system print dialog with `sheets` copies of `sheet`, one per page of the given paper size. */
+export async function printImage(sheet: Blob, paper: { widthMm: number; heightMm: number }, sheets = 1): Promise<void> {
+  const prepared = await preparePrint(sheet, paper, sheets);
+  prepared.print();
+  // Safari's print() returns once the sheet is dismissed; keep the image a moment longer to be safe.
+  setTimeout(() => prepared.dispose(), 60_000);
 }

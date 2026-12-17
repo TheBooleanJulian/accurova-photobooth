@@ -258,3 +258,49 @@ describe('SimulatedCaptureProvider', () => {
     expect(provider.disposed).toBe(true);
   });
 });
+
+describe('drawFrame raster orientation (asymmetric pattern)', () => {
+  /** A 4-pixel rasterizer: applies the transform to each source pixel for real. */
+  class RasterContext implements FrameContext {
+    pixels = [0, 0, 0, 0];
+    private a = 1;
+    private e = 0;
+    private stack: Array<[number, number]> = [];
+    save() {
+      this.stack.push([this.a, this.e]);
+    }
+    restore() {
+      const s = this.stack.pop();
+      if (s) [this.a, this.e] = s;
+    }
+    translate(x: number) {
+      this.e += this.a * x;
+    }
+    scale(x: number) {
+      this.a *= x;
+    }
+    drawImage(source: CanvasImageSource, dx: number, _dy: number, dw: number) {
+      const src = (source as unknown as { pixels: number[] }).pixels;
+      src.forEach((value, i) => {
+        const dest = Math.floor(this.a * (dx + (i + 0.5) * (dw / src.length)) + this.e);
+        this.pixels[dest] = value;
+      });
+    }
+  }
+
+  const pattern = { pixels: [1, 2, 3, 4] } as unknown as CanvasImageSource;
+
+  it('keeps pixel order for true-orientation frames', () => {
+    const ctx = new RasterContext();
+    drawFrame(ctx, pattern, 4, 1, false);
+    expect(ctx.pixels).toEqual([1, 2, 3, 4]);
+  });
+
+  it('reverses pixel order when un-mirroring — the shared capture both frames use', () => {
+    // Capture happens once, before either frame is composed, so this single
+    // reversal is what makes the strip AND the standard card true orientation.
+    const ctx = new RasterContext();
+    drawFrame(ctx, pattern, 4, 1, true);
+    expect(ctx.pixels).toEqual([4, 3, 2, 1]);
+  });
+});

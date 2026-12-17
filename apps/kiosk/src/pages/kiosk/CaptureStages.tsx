@@ -73,6 +73,23 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
       </div>
 
       <div className="relative flex flex-col items-center gap-4">
+        {(template.sponsors ?? []).filter((sponsor) => sponsor.enabled).length > 0 && (
+          <div className="flex flex-col items-center gap-2">
+            <p className="text-sm tracking-[0.2em] uppercase opacity-60">{t('welcome.sponsors')}</p>
+            <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3 rounded-2xl bg-[var(--k-surface)]/85 px-6 py-3 shadow-sm">
+              {(template.sponsors ?? [])
+                .filter((sponsor) => sponsor.enabled)
+                .map((sponsor) => (
+                  <img
+                    key={sponsor.id}
+                    src={assetUrl(sponsor.asset)}
+                    alt={sponsor.name}
+                    className="h-10 w-auto max-w-36 object-contain"
+                  />
+                ))}
+            </div>
+          </div>
+        )}
         <p className="max-w-2xl text-base leading-relaxed opacity-70">{t('welcome.privacy')}</p>
         {/* TBJ habit: every app shows its version on the main menu so the
             running build is identifiable at a glance during support. */}

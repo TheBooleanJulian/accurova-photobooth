@@ -2,7 +2,7 @@ import type { ComposeResult, CompositeInput } from '@accurova/image-engine';
 import type { BackgroundConfig, TemplateConfig } from '@accurova/template-engine';
 import { describe, expect, it, vi } from 'vitest';
 import type { LoadedFrame } from '../../frames/FrameEngine';
-import { renderFinalImage } from '../Compositor';
+import { printPadFor, renderFinalImage } from '../Compositor';
 
 const drawable = (source: string) => ({ source: source as unknown as CanvasImageSource, width: 1080, height: 1920 });
 
@@ -50,5 +50,28 @@ describe('renderFinalImage raw-photo fallback', () => {
     expect(input.shots).toBeUndefined();
     expect(input.foreground).toEqual(drawable('FG'));
     expect(input.shadowOpacity).toBe(0.28);
+  });
+});
+
+describe('printPadFor (4R-ratio-safe composed cards)', () => {
+  const printable = {
+    print: { enabled: true, paper: { widthMm: 100, heightMm: 148 }, dpi: 300, copies: 2, safeMarginMm: 4, frames: ['std', 'strip'] },
+    branding: { colors: { background: '#F7F0E3' } },
+  } as unknown as TemplateConfig;
+
+  it('pads the standard card to the full-sheet 4R ratio in template cream', () => {
+    expect(printPadFor(printable, { id: 'std', printCopies: 1 }, { width: 1222, height: 2172 })).toEqual({
+      aspect: 100 / 148,
+      color: '#F7F0E3',
+    });
+  });
+
+  it('leaves the strip unpadded: it already matches its half-sheet cell within 2%', () => {
+    expect(printPadFor(printable, { id: 'strip', printCopies: 2 }, { width: 724, height: 2172 })).toBeUndefined();
+  });
+
+  it('does not pad frames that cannot print', () => {
+    const stdOnly = { ...printable, print: { ...printable.print!, frames: ['std'] } } as unknown as TemplateConfig;
+    expect(printPadFor(stdOnly, { id: 'strip', printCopies: 2 }, { width: 724, height: 2172 })).toBeUndefined();
   });
 });

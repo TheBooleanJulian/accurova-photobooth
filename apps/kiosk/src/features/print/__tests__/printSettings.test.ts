@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TemplateConfig } from '@accurova/template-engine';
-import { printSettings } from '../usePrint';
+import { printCopiesForFrame, printSettings, sheetsLabelKey } from '../usePrint';
 
 /** Minimal template carrying only the fields printSettings reads. */
 function templateWith(print: TemplateConfig['print']): TemplateConfig {
@@ -46,5 +46,27 @@ describe('printSettings (which frames may print)', () => {
   it('refuses everything when printing is disabled or unconfigured', () => {
     expect(printSettings(templateWith({ ...basePrint, enabled: false }), 'lrdt-strip-frame')).toBeNull();
     expect(printSettings(templateWith(undefined), 'lrdt-strip-frame')).toBeNull();
+  });
+});
+
+describe('frame-aware print copies and stepper label', () => {
+  const template = {
+    print: { ...basePrint, frames: ['lrdt-strip-frame', 'lrdt-standard-frame'] },
+    frames: [
+      { id: 'lrdt-standard-frame', printCopies: 1 },
+      { id: 'lrdt-strip-frame', printCopies: 2 },
+    ],
+  } as unknown as TemplateConfig;
+
+  it('prints one standard card per sheet and two strips per sheet', () => {
+    expect(printCopiesForFrame(template, 'lrdt-standard-frame')).toBe(1);
+    expect(printCopiesForFrame(template, 'lrdt-strip-frame')).toBe(2);
+    expect(printCopiesForFrame(template, 'unknown')).toBe(2); // template default
+    expect(printCopiesForFrame(template, null)).toBe(2);
+  });
+
+  it('labels the standard frame plainly and keeps the strips suffix for strips', () => {
+    expect(sheetsLabelKey(1)).toBe('print.sheetsPlain');
+    expect(sheetsLabelKey(2)).toBe('print.sheets');
   });
 });

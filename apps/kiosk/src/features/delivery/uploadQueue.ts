@@ -98,6 +98,8 @@ export interface DeliveryQueue {
   list(): Promise<QueuedDelivery[]>;
   get(id: string): Promise<QueuedDelivery | null>;
   getByToken(token: string): Promise<QueuedDelivery | null>;
+  /** Deletes a record and its local blob (staff pruning a Recent-photos entry). */
+  remove(id: string): Promise<void>;
   drain(api: QueueApi): Promise<DrainResult>;
 }
 
@@ -184,6 +186,12 @@ export function createDeliveryQueue(storage: QueueStorage, options: DeliveryQueu
 
     async getByToken(token) {
       return (await storage.load()).find((r) => r.delivery?.token === token) ?? null;
+    },
+
+    remove(id) {
+      return locked(async () => {
+        await storage.save((await storage.load()).filter((r) => r.id !== id));
+      });
     },
 
     drain(api) {

@@ -63,6 +63,28 @@ function fillWindows(windows: Rect[], shots: LoadedShot[], emptyWindows: 'repeat
   });
 }
 
+/**
+ * Padding that makes the composed card exactly its print cell's shape: the
+ * full sheet for a one-copy frame, half the sheet for a two-copy strip. A
+ * fill-crop print from a photo app then eats only padding. Skipped when the
+ * card already matches its cell within 2% (the strip: its artwork sits far
+ * enough inside the edges that the residual crop cannot reach it).
+ */
+export function printPadFor(
+  template: TemplateConfig,
+  frame: Pick<FrameConfig, 'id' | 'printCopies'>,
+  output: Size,
+): { aspect: number; color: string } | undefined {
+  const print = template.print;
+  if (!print?.enabled) return undefined;
+  if (print.frames && !print.frames.includes(frame.id)) return undefined;
+  const copies = frame.printCopies ?? print.copies;
+  const cellAspect = print.paper.widthMm / copies / print.paper.heightMm;
+  const cardAspect = output.width / output.height;
+  if (Math.abs(cardAspect - cellAspect) / cellAspect <= 0.02) return undefined;
+  return { aspect: cellAspect, color: template.branding?.colors.background ?? '#ffffff' };
+}
+
 export function templateOutputSize(template: TemplateConfig): Size {
   return outputSize(template.output.aspectRatio, template.output.longestEdge);
 }
@@ -125,6 +147,6 @@ export async function renderFinalImage(request: CompositeRequest, deps: Composit
           ? fillWindows(frame.windows, shots, request.emptyWindows ?? 'repeat')
           : undefined,
     },
-    { jpegQuality: template.output.jpegQuality },
+    { jpegQuality: template.output.jpegQuality, padToAspect: printPadFor(template, frame.config, output) },
   );
 }
