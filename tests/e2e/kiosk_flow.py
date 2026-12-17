@@ -30,9 +30,8 @@ def mark(label: str) -> None:
 
 def annotate_error(text: str) -> None:
     # Workflow-command annotations are visible on the run page without logs.
-    for line in text.splitlines():
-        if line.strip():
-            print(f"::error::{line.replace('%', '%25')}", flush=True)
+    encoded = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error::{encoded}", flush=True)
 
 
 def main() -> int:
@@ -195,8 +194,15 @@ def run() -> int:
         # Second session on the one-photo standard frame at iPad mini size:
         # its result must offer Print too (regression: print.frames excluded it).
         page.set_viewport_size({"width": 744, "height": 1133})
-        start.click()
-        page.get_by_role("button", name="I'm ready").click()
+        try:
+            start.click()
+            expect(page.get_by_text("Get ready")).to_be_visible(timeout=15_000)
+            ready = page.get_by_role("button", name="I'm ready")
+            expect(ready).to_be_enabled(timeout=15_000)
+            ready.click(timeout=15_000)
+        except Exception:
+            annotate_error("second-flow entry failed; visible text:\n" + page.locator("main").inner_text()[:1200])
+            raise
         expect(page.get_by_text("Choose your photo frame")).to_be_visible(timeout=15_000)
         page.get_by_role("button", name="classic (1 photo)").click()
         page.get_by_role("button", name="Continue").click()
