@@ -96,5 +96,6 @@
   "history.failed": "已保存在本机",
   "history.remove": "删除照片",
   "history.noLink": "下载链接还在发送中，您可以先打印或分享。",
-  "result.offlineNote": "目前没有网络——请在这里打印或分享照片。拍照亭重新联网后，下载链接会出现在“最近照片”中。"
+  "result.offlineNote": "目前没有网络——请在这里打印或分享照片。拍照亭重新联网后，下载链接会出现在“最近照片”中。",
+  "welcome.tour": "娘惹文化之旅"
 }

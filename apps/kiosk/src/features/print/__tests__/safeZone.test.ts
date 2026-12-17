@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { printSheetLayout } from '@accurova/image-engine';
+import { printSheetLayout, SPONSOR_CHIP_PAD } from '@accurova/image-engine';
 
 /**
  * The 4mm print safe zone, checked against the real template: nothing a
@@ -40,8 +40,8 @@ describe('template print safe zone', () => {
     expect(template.print.safeMarginMm).toBeGreaterThanOrEqual(SAFE_MM);
   });
 
-  it('lists all four sponsors for the welcome row and both frames', () => {
-    expect(template.sponsors.map((s) => s.id)).toEqual(['accurova', 'royal-wings-travel', 'soflle', '8hours-sg']);
+  it('lists all five sponsors for the welcome row and both frames', () => {
+    expect(template.sponsors.map((s) => s.id)).toEqual(['accurova', 'royal-wings-travel', 'soflle', '8hours-sg', 'im18-trading']);
     for (const frame of template.frames) {
       const assets = frame.sponsorSlots.map((s) => s.asset);
       for (const sponsor of template.sponsors) expect(assets).toContain(sponsor.asset);
@@ -82,12 +82,102 @@ describe('template print safe zone', () => {
   });
 
   it('keeps the standard frame artwork itself inside the safe zone', () => {
-    // 52px of 1920 = 4.0mm of 148mm: tile bands and credit text sit inside it.
+    // 52px of 1920 = 4.0mm of 148mm: the top tile band, credit text and the
+    // sponsor chip grid (rows ending at y1868) sit inside it.
     expect(standardSvg).toContain('y="52"');
-    expect(standardSvg).toContain('y="1844"');
-    expect(standardSvg).toContain('y="1834"');
-    expect(standardSvg).toContain('M44 228H1036V1650');
-    expect(standardSvg).toContain('translate(384.52 80)');
+    expect(standardSvg).toContain('y="1500"');
+    expect(standardSvg).toContain('M44 228H1036V1440');
+    expect(standardSvg).toContain('translate(396.5 66)');
+    expect(standardSvg).toContain('PERANAKAN HERITAGE TOUR');
+  });
+
+  // Sponsor legibility: every logo must print at least 6mm tall on 4R, on its
+  // cream chip, in both frames. Logo aspects are the shipped assets' pixels.
+  const LOGO_ASPECTS: Record<string, number> = {
+    'sponsor-accurova': 1061 / 261,
+    'sponsor-royal-wings-travel': 640 / 247,
+    'sponsor-soflle': 520 / 190,
+    'sponsor-8hours-sg': 640 / 253,
+    'sponsor-im18-trading': 780 / 380,
+  };
+  const MIN_LOGO_MM = 6;
+
+  /** Printed logo height in mm: chip interior, contain-fitted, through the sheet layout. */
+  function printedLogoMm(
+    box: { x: number; y: number; width: number; height: number },
+    canvas: { width: number; height: number },
+    card: { width: number; height: number },
+    copies: number,
+    aspect: number,
+  ): number {
+    const { sheet, slots } = printSheetLayout(card, {
+      ...template.print,
+      widthMm: template.print.paper.widthMm,
+      heightMm: template.print.paper.heightMm,
+      copies,
+    });
+    const slot = slots[0]!;
+    const innerW = box.width * (1 - SPONSOR_CHIP_PAD.x * 2) * canvas.width;
+    const innerH = box.height * (1 - SPONSOR_CHIP_PAD.y * 2) * canvas.height;
+    const logoCanvasPx = Math.min(innerH, innerW / aspect);
+    const logoCardPx = logoCanvasPx * (card.height / canvas.height);
+    const logoSheetPx = logoCardPx * (slot.height / card.height);
+    return logoSheetPx * (template.print.paper.heightMm / sheet.height);
+  }
+
+  it('prints every standard-frame sponsor logo at least 6mm tall', () => {
+    const frame = template.frames.find((f) => f.id === 'lrdt-standard-frame')!;
+    for (const slot of frame.sponsorSlots) {
+      const mm = printedLogoMm(slot.box, { width: 1080, height: 1920 }, { width: 1467, height: 2172 }, 1, LOGO_ASPECTS[slot.id]!);
+      expect(mm, `${slot.id} prints ${mm.toFixed(1)}mm tall`).toBeGreaterThanOrEqual(MIN_LOGO_MM);
+    }
+  });
+
+  it('prints every strip sponsor logo at least 6mm tall', () => {
+    const frame = template.frames.find((f) => f.id === 'lrdt-strip-frame')!;
+    for (const slot of frame.sponsorSlots.filter((s) => s.id.startsWith('sponsor-'))) {
+      const mm = printedLogoMm(slot.box, { width: 724, height: 2172 }, { width: 724, height: 2172 }, 2, LOGO_ASPECTS[slot.id]!);
+      expect(mm, `${slot.id} prints ${mm.toFixed(1)}mm tall`).toBeGreaterThanOrEqual(MIN_LOGO_MM);
+    }
+  });
+
+  it('lays standard sponsors out as a full-width Accurova chip over a 2x2 grid', () => {
+    const frame = template.frames.find((f) => f.id === 'lrdt-standard-frame')!;
+    const accurova = frame.sponsorSlots.find((s) => s.id === 'sponsor-accurova')!;
+    expect(accurova.box.width).toBeGreaterThanOrEqual(0.85);
+    const others = frame.sponsorSlots.filter((s) => s.id !== 'sponsor-accurova');
+    expect(others).toHaveLength(4);
+    expect(new Set(others.map((s) => s.box.width)).size).toBe(1);
+    expect(new Set(others.map((s) => s.box.height)).size).toBe(1);
+    expect(new Set(others.map((s) => s.box.x)).size).toBe(2);
+    expect(new Set(others.map((s) => s.box.y)).size).toBe(2);
+    expect(new Set(frame.sponsorSlots.map((s) => s.box.height)).size).toBe(1);
+  });
+
+  it('gives the wide Accurova wordmark a full-width strip chip', () => {
+    const frame = template.frames.find((f) => f.id === 'lrdt-strip-frame')!;
+    const accurova = frame.sponsorSlots.find((s) => s.id === 'sponsor-accurova')!;
+    expect(accurova.box.width).toBeGreaterThanOrEqual(0.85);
+    const others = frame.sponsorSlots.filter((s) => s.id.startsWith('sponsor-') && s.id !== 'sponsor-accurova');
+    expect(others).toHaveLength(4);
+    expect(new Set(others.map((s) => s.box.width)).size).toBe(1);
+    expect(new Set(others.map((s) => s.box.height)).size).toBe(1);
+  });
+
+  it('names the Peranakan Heritage Tour on the strip frame inside the safe zone', () => {
+    const frame = template.frames.find((f) => f.id === 'lrdt-strip-frame')!;
+    const subtitle = frame.sponsorSlots.find((s) => s.id === 'tour-subtitle')!;
+    expect(subtitle.asset).toBe('branding/peranakan-tour-subtitle.svg');
+    // Subtitle sits beneath the header logo and above the first photo window.
+    expect(subtitle.box.y).toBeGreaterThan(0.12);
+    expect(subtitle.box.y + subtitle.box.height).toBeLessThan(0.1773);
+    // Printed cap height stays legible: slot height through the sheet layout.
+    const { sheet, slots } = printSheetLayout(
+      { width: 724, height: 2172 },
+      { ...template.print, widthMm: template.print.paper.widthMm, heightMm: template.print.paper.heightMm, copies: 2 },
+    );
+    const slotMm = subtitle.box.height * slots[0]!.height * (template.print.paper.heightMm / sheet.height);
+    expect(slotMm).toBeGreaterThanOrEqual(3);
   });
 
   it('prints the standard card once per sheet and strips twice', () => {

@@ -155,7 +155,7 @@ const drawable = (name: string, width = 1080, height = 1920): Drawable<CanvasIma
   height,
 });
 const clearWindow: PixelReader = {
-  alphaAt: (x, y) => (x >= 44 && x < 1036 && y >= 220 && y < 1650 ? 0 : 255),
+  alphaAt: (x, y) => (x >= 44 && x < 1036 && y >= 220 && y < 1448 ? 0 : 255),
 };
 const okAdapter = (format: 'svg' | 'png' = 'svg'): FrameAdapter => ({
   format,
@@ -174,11 +174,13 @@ function engine(over: Partial<ConstructorParameters<typeof FrameEngine>[1]> = {}
 describe('FrameEngine (simulated assets)', () => {
   it('loads the frame, its pixel window and its sponsor slots', async () => {
     const loaded = await engine().load(frame, output);
-    expect(loaded.window).toEqual({ x: 44, y: 228, width: 992, height: 1422 });
+    expect(loaded.window).toEqual({ x: 44, y: 228, width: 992, height: 1212 });
     expect(loaded.sponsors.map((s) => [s.id, s.align, s.box.x])).toEqual([
       ['sponsor-primary', 'left', 90],
       ['sponsor-secondary', 'right', 650],
     ]);
+    // Sponsor marks are chipped for legibility; brand slots are not.
+    expect(loaded.sponsors.every((s) => s.chip)).toBe(true);
     expect(loaded.sponsors[0]!.image.source).toBe('/templates/lrdt/sponsors/primary-placeholder.svg');
     expect(loaded.warnings).toEqual(['live text']);
   });

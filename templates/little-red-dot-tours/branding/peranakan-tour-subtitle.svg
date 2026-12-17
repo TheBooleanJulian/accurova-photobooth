@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 96" width="620" height="96" role="img" aria-label="Peranakan Heritage Tour">
+  <!-- Strip-frame subtitle, drawn by the frame engine into the tour-subtitle
+       slot beneath the Little Red Dot Tours logo. The cream halo keeps the
+       text legible over the frame's hibiscus flourish. -->
+  <text x="310" y="66" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="58" font-weight="600" textLength="560" lengthAdjust="spacingAndGlyphs"
+        fill="#9E0F15" stroke="#F7F0E3" stroke-width="7" paint-order="stroke">PERANAKAN HERITAGE TOUR</text>
+</svg>

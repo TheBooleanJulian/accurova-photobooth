@@ -158,7 +158,7 @@
     {
       "id": "lrdt-standard-frame",
       "name": "Little Red Dot Tours classic (1 photo)",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "asset": "frames/lrdt-standard-frame.svg",
       "format": "svg",
       "targetAspectRatio": "9:16",
@@ -166,7 +166,7 @@
         "x": 0.0407,
         "y": 0.1188,
         "width": 0.9185,
-        "height": 0.7406
+        "height": 0.6313
       },
       "windowComposition": {
         "subjectAnchorX": 0.5,
@@ -185,10 +185,10 @@
           "asset": "sponsors/accurova-placeholder.png",
           "enabled": true,
           "box": {
-            "x": 0.3,
-            "y": 0.8797,
-            "width": 0.4,
-            "height": 0.0229
+            "x": 0.0481,
+            "y": 0.7896,
+            "width": 0.9037,
+            "height": 0.0542
           }
         },
         {
@@ -197,34 +197,46 @@
           "asset": "sponsors/royal-wings-travel.svg",
           "enabled": true,
           "box": {
-            "x": 0.055,
-            "y": 0.9083,
-            "width": 0.27,
-            "height": 0.0333
+            "x": 0.0481,
+            "y": 0.849,
+            "width": 0.4407,
+            "height": 0.0542
           }
         },
         {
           "id": "sponsor-soflle",
-          "position": "bottom-center",
+          "position": "bottom-right",
           "asset": "sponsors/soflle.svg",
           "enabled": true,
           "box": {
-            "x": 0.365,
-            "y": 0.9083,
-            "width": 0.27,
-            "height": 0.0333
+            "x": 0.5111,
+            "y": 0.849,
+            "width": 0.4407,
+            "height": 0.0542
           }
         },
         {
           "id": "sponsor-8hours-sg",
-          "position": "bottom-right",
+          "position": "bottom-left",
           "asset": "sponsors/8hours-sg.svg",
           "enabled": true,
           "box": {
-            "x": 0.675,
+            "x": 0.0481,
             "y": 0.9083,
-            "width": 0.27,
-            "height": 0.0333
+            "width": 0.4407,
+            "height": 0.0542
+          }
+        },
+        {
+          "id": "sponsor-im18-trading",
+          "position": "bottom-right",
+          "asset": "sponsors/im18-trading.svg",
+          "enabled": true,
+          "box": {
+            "x": 0.5111,
+            "y": 0.9083,
+            "width": 0.4407,
+            "height": 0.0542
           }
         }
       ],
@@ -234,7 +246,7 @@
     {
       "id": "lrdt-strip-frame",
       "name": "Little Red Dot Tours photo strip (2 shots)",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "asset": "frames/lrdt-strip-frame.png",
       "format": "png",
       "targetAspectRatio": "1:3",
@@ -282,15 +294,27 @@
           }
         },
         {
+          "id": "tour-subtitle",
+          "position": "bottom-center",
+          "asset": "branding/peranakan-tour-subtitle.svg",
+          "enabled": true,
+          "box": {
+            "x": 0.08,
+            "y": 0.1295,
+            "width": 0.84,
+            "height": 0.0415
+          }
+        },
+        {
           "id": "sponsor-accurova",
           "position": "bottom-center",
           "asset": "sponsors/accurova-placeholder.png",
           "enabled": true,
           "box": {
-            "x": 0.27,
-            "y": 0.937,
-            "width": 0.46,
-            "height": 0.0203
+            "x": 0.0401,
+            "y": 0.7882,
+            "width": 0.9199,
+            "height": 0.0571
           }
         },
         {
@@ -299,34 +323,46 @@
           "asset": "sponsors/royal-wings-travel.svg",
           "enabled": true,
           "box": {
-            "x": 0.07,
-            "y": 0.96,
-            "width": 0.25,
-            "height": 0.0203
+            "x": 0.0401,
+            "y": 0.8499,
+            "width": 0.4503,
+            "height": 0.0571
           }
         },
         {
           "id": "sponsor-soflle",
-          "position": "bottom-center",
+          "position": "bottom-right",
           "asset": "sponsors/soflle.svg",
           "enabled": true,
           "box": {
-            "x": 0.375,
-            "y": 0.96,
-            "width": 0.25,
-            "height": 0.0203
+            "x": 0.5097,
+            "y": 0.8499,
+            "width": 0.4503,
+            "height": 0.0571
           }
         },
         {
           "id": "sponsor-8hours-sg",
-          "position": "bottom-right",
+          "position": "bottom-left",
           "asset": "sponsors/8hours-sg.svg",
           "enabled": true,
           "box": {
-            "x": 0.68,
-            "y": 0.96,
-            "width": 0.25,
-            "height": 0.0203
+            "x": 0.0401,
+            "y": 0.9116,
+            "width": 0.4503,
+            "height": 0.0571
+          }
+        },
+        {
+          "id": "sponsor-im18-trading",
+          "position": "bottom-right",
+          "asset": "sponsors/im18-trading.svg",
+          "enabled": true,
+          "box": {
+            "x": 0.5097,
+            "y": 0.9116,
+            "width": 0.4503,
+            "height": 0.0571
           }
         }
       ],
@@ -382,6 +418,12 @@
       "id": "8hours-sg",
       "name": "8hours.sg",
       "asset": "sponsors/8hours-sg.svg",
+      "enabled": true
+    },
+    {
+      "id": "im18-trading",
+      "name": "I'm 18 Trading",
+      "asset": "sponsors/im18-trading.svg",
       "enabled": true
     }
   ]
