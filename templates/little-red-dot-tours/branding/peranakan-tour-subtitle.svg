@@ -1,10 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 96" width="780" height="96" role="img" aria-label="Peranakan Heritage Tour">
   <!-- Strip-frame subtitle, drawn by the frame engine into the tour-subtitle
-       slot beneath the Little Red Dot Tours logo. The cream halo keeps the
-       text legible over the frame's hibiscus flourish. Font size is set so
-       the natural text width fits the viewBox even where textLength is
-       ignored; textLength only evens the spacing where supported. -->
+       slot beneath the Little Red Dot Tours logo. A cream pill behind the
+       text keeps it legible over the frame's hibiscus flourish in every
+       renderer (no paint-order dependency). Font size fits the viewBox
+       naturally; textLength only evens spacing where supported. -->
+  <rect x="8" y="8" width="764" height="80" rx="18" fill="#F7F0E3" fill-opacity="0.94" stroke="#D9C6A5" stroke-width="2"/>
   <text x="390" y="64" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif"
         font-size="52" font-weight="600" textLength="700" lengthAdjust="spacingAndGlyphs"
-        fill="#9E0F15" stroke="#F7F0E3" stroke-width="7" paint-order="stroke">PERANAKAN HERITAGE TOUR</text>
+        fill="#9E0F15">PERANAKAN HERITAGE TOUR</text>
 </svg>
