@@ -278,7 +278,8 @@
     "copies": 2,
     "safeMarginMm": 2,
     "frames": [
-      "lrdt-strip-frame"
+      "lrdt-strip-frame",
+      "lrdt-standard-frame"
     ]
   },
   "session": {
