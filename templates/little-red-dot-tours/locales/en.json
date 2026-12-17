@@ -96,5 +96,6 @@
   "history.failed": "Saved on this booth",
   "history.remove": "Remove photo",
   "history.noLink": "The download link is still on its way. You can print or share now.",
-  "result.offlineNote": "No connection right now — print or share your photo here. Your download link will appear in Recent photos when the booth reconnects."
+  "result.offlineNote": "No connection right now — print or share your photo here. Your download link will appear in Recent photos when the booth reconnects.",
+  "welcome.tour": "Peranakan Heritage Tour"
 }

@@ -8,6 +8,7 @@ import type { LocaleStrings } from '@accurova/template-engine';
 export const DEFAULT_STRINGS: LocaleStrings = {
   "welcome.title": "Photo Booth",
   "welcome.tagline": "",
+  "welcome.tour": "",
   "welcome.start": "Start",
   "welcome.language": "Language",
   "welcome.privacy": "We take your photo to make your souvenir. Your download link works for 24 hours. No account or personal details needed.",

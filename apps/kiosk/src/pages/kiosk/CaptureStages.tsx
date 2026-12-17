@@ -66,7 +66,10 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
       </div>
 
       <div className="relative flex flex-col items-center gap-14">
-        <FloatingLogo src={assetUrl(template.branding.logo)} alt={template.name} />
+        <div className="flex flex-col items-center gap-3">
+          <FloatingLogo src={assetUrl(template.branding.logo)} alt={template.name} />
+          <p className="text-2xl font-semibold tracking-[0.25em] text-[var(--k-primary)] uppercase">{t('welcome.tour')}</p>
+        </div>
         <KioskButton onClick={() => send({ type: 'START', at: Date.now() })} className="k-pulse min-h-24 min-w-72 text-3xl">
           {t('welcome.start')}
         </KioskButton>
@@ -76,16 +79,16 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
         {(template.sponsors ?? []).filter((sponsor) => sponsor.enabled).length > 0 && (
           <div className="flex flex-col items-center gap-2">
             <p className="text-sm tracking-[0.2em] uppercase opacity-60">{t('welcome.sponsors')}</p>
-            <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3 rounded-2xl bg-[var(--k-surface)]/85 px-6 py-3 shadow-sm">
+            <div className="flex flex-wrap items-stretch justify-center gap-3">
               {(template.sponsors ?? [])
                 .filter((sponsor) => sponsor.enabled)
                 .map((sponsor) => (
-                  <img
+                  <div
                     key={sponsor.id}
-                    src={assetUrl(sponsor.asset)}
-                    alt={sponsor.name}
-                    className="h-10 w-auto max-w-36 object-contain"
-                  />
+                    className="flex items-center justify-center rounded-2xl border border-[#D9C6A5] bg-[var(--k-surface)] px-5 py-3 shadow-sm"
+                  >
+                    <img src={assetUrl(sponsor.asset)} alt={sponsor.name} className="h-14 w-auto max-w-44 object-contain" />
+                  </div>
                 ))}
             </div>
           </div>
