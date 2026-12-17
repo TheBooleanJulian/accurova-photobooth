@@ -205,7 +205,7 @@ def run() -> int:
             annotate_error("second-flow entry failed; visible text:\n" + page.locator("main").inner_text()[:1200])
             raise
         expect(page.get_by_text("Choose your photo frame")).to_be_visible(timeout=15_000)
-        page.get_by_role("button", name="classic (1 photo)").click()
+        page.get_by_role("button", name="Classic frame").click()
         page.get_by_role("button", name="Continue").click()
         page.get_by_role("button", name="Emerald Hill shophouse row").click()
         page.get_by_role("button", name="Continue").click()
