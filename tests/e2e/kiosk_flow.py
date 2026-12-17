@@ -111,7 +111,8 @@ def run() -> int:
             )
 
         page.goto(f"{KIOSK_URL}/kiosk/{TEMPLATE}")
-        start = page.get_by_role("button", name="Start")
+        # exact: the complete screen's "Start over" must not match this locator.
+        start = page.get_by_role("button", name="Start", exact=True)
         mark("welcome visible")
         expect(start).to_be_visible(timeout=20_000)
         # TBJ habit: the main menu shows the running build's version.
