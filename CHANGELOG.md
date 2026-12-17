@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+- Offline printing: the result screen and Print button now appear as soon as
+  the photograph is composed, with no network needed. The finished photo is
+  persisted in IndexedDB and its delivery is queued (retry with backoff,
+  drains on reconnect, on start, and on a timer); the QR code swaps in when
+  the upload lands. SELPHY Direct mode and venue-WiFi outages no longer block
+  printing.
+- Recent photos reprint from the photo stored on the kiosk, so reprints work
+  offline; the Print control now sits beside the QR code.
+- The service worker precaches the app shell and all template assets and
+  cache-firsts the MediaPipe WASM/model CDN files, so segmentation and the
+  whole booth run offline after one online warm-up session.
+
 ### Changed
 - Delivery Worker keeps a publicity copy of every final photo under `publicity/`
   for Accurova and Little Red Dot Tours; the visitor's link still expires after
