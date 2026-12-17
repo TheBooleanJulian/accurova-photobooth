@@ -25,6 +25,14 @@ SHOTS = os.environ.get("SCREENSHOT_DIR")
 
 def mark(label: str) -> None:
     print(f"[e2e] {label}", flush=True)
+    print(f"::notice::[e2e] {label}", flush=True)
+
+
+def annotate_error(text: str) -> None:
+    # Workflow-command annotations are visible on the run page without logs.
+    for line in text.splitlines():
+        if line.strip():
+            print(f"::error::{line.replace('%', '%25')}", flush=True)
 
 
 def main() -> int:
@@ -40,6 +48,7 @@ def main() -> int:
                 fh.write("## e2e failure\n\n```\n")
                 fh.write(tb)
                 fh.write("\n```\n")
+        annotate_error(tb[-3000:])
         post_pr_comment(tb)
         raise
 
@@ -216,6 +225,8 @@ def run() -> int:
         browser.close()
         if errors:
             print("Browser errors:", *errors, sep="\n  ")
+            annotate_error("Browser errors:\n" + "\n".join(errors))
+            post_pr_comment("Browser errors:\n" + "\n".join(errors))
             return 1
         print("Visitor flow passed")
         return 0
