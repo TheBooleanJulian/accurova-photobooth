@@ -1,7 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 190" width="520" height="190" role="img" aria-label="SOFLLE">
-  <!-- SOFLLE horizontal wordmark (replaces the faint roundel, which printed at
-       ~3.3mm and was illegible). Clean text wordmark in the template's type
-       style; swap this file if SOFLLE supplies official artwork. -->
-  <text x="260" y="130" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif"
-        font-size="118" font-weight="700" textLength="420" lengthAdjust="spacingAndGlyphs" fill="#A93E6E">SOFLLE</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400" role="img" aria-label="SOFLLE — Traditional Handmade Cookies and Kuehs">
+  <!-- SOFLLE sponsor logo, recreated from the official flyer badge Julian
+       supplied 2026-12-18: cream circular badge, terracotta double ring with
+       dotted inner ring, SOFLLE wordmark, "Traditional Handmade Cookies &
+       Kuehs" beneath. Vector recreation so it stays crisp at print size. -->
+  <circle cx="200" cy="200" r="188" fill="#FFFDF8"/>
+  <circle cx="200" cy="200" r="188" fill="none" stroke="#C4662F" stroke-width="4"/>
+  <circle cx="200" cy="200" r="172" fill="none" stroke="#C4662F" stroke-width="3" stroke-dasharray="0.1 9" stroke-linecap="round"/>
+  <text x="200" y="208" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif"
+        font-size="66" letter-spacing="10" fill="#C4662F">SOFLLE</text>
+  <text x="200" y="248" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="17" letter-spacing="4" fill="#C4662F">TRADITIONAL</text>
+  <text x="200" y="272" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="17" letter-spacing="4" fill="#C4662F">HANDMADE</text>
+  <text x="200" y="296" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="17" letter-spacing="4" fill="#C4662F">COOKIES &amp; KUEHS</text>
 </svg>

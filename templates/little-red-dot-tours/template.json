@@ -158,7 +158,7 @@
     {
       "id": "lrdt-standard-frame",
       "name": "Little Red Dot Tours classic (1 photo)",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "asset": "frames/lrdt-standard-frame.svg",
       "format": "svg",
       "targetAspectRatio": "9:16",
@@ -186,9 +186,9 @@
           "enabled": true,
           "box": {
             "x": 0.0481,
-            "y": 0.7896,
+            "y": 0.7958,
             "width": 0.9037,
-            "height": 0.0542
+            "height": 0.0521
           }
         },
         {
@@ -198,9 +198,9 @@
           "enabled": true,
           "box": {
             "x": 0.0481,
-            "y": 0.849,
+            "y": 0.8542,
             "width": 0.4407,
-            "height": 0.0542
+            "height": 0.0521
           }
         },
         {
@@ -210,9 +210,9 @@
           "enabled": true,
           "box": {
             "x": 0.5111,
-            "y": 0.849,
+            "y": 0.8542,
             "width": 0.4407,
-            "height": 0.0542
+            "height": 0.0521
           }
         },
         {
@@ -222,9 +222,9 @@
           "enabled": true,
           "box": {
             "x": 0.0481,
-            "y": 0.9083,
+            "y": 0.9125,
             "width": 0.4407,
-            "height": 0.0542
+            "height": 0.0521
           }
         },
         {
@@ -234,9 +234,9 @@
           "enabled": true,
           "box": {
             "x": 0.5111,
-            "y": 0.9083,
+            "y": 0.9125,
             "width": 0.4407,
-            "height": 0.0542
+            "height": 0.0521
           }
         }
       ],
@@ -246,7 +246,7 @@
     {
       "id": "lrdt-strip-frame",
       "name": "Little Red Dot Tours photo strip (2 shots)",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "asset": "frames/lrdt-strip-frame.png",
       "format": "png",
       "targetAspectRatio": "1:3",
@@ -299,10 +299,10 @@
           "asset": "branding/peranakan-tour-subtitle.svg",
           "enabled": true,
           "box": {
-            "x": 0.03,
-            "y": 0.125,
-            "width": 0.94,
-            "height": 0.0415
+            "x": 0.22,
+            "y": 0.133,
+            "width": 0.56,
+            "height": 0.03
           }
         },
         {
@@ -312,9 +312,9 @@
           "enabled": true,
           "box": {
             "x": 0.0401,
-            "y": 0.7882,
+            "y": 0.7875,
             "width": 0.9199,
-            "height": 0.0571
+            "height": 0.0555
           }
         },
         {
@@ -324,9 +324,9 @@
           "enabled": true,
           "box": {
             "x": 0.0401,
-            "y": 0.8499,
+            "y": 0.85,
             "width": 0.4503,
-            "height": 0.0571
+            "height": 0.0555
           }
         },
         {
@@ -336,9 +336,9 @@
           "enabled": true,
           "box": {
             "x": 0.5097,
-            "y": 0.8499,
+            "y": 0.85,
             "width": 0.4503,
-            "height": 0.0571
+            "height": 0.0555
           }
         },
         {
@@ -348,9 +348,9 @@
           "enabled": true,
           "box": {
             "x": 0.0401,
-            "y": 0.9116,
+            "y": 0.9125,
             "width": 0.4503,
-            "height": 0.0571
+            "height": 0.0555
           }
         },
         {
@@ -360,9 +360,9 @@
           "enabled": true,
           "box": {
             "x": 0.5097,
-            "y": 0.9116,
+            "y": 0.9125,
             "width": 0.4503,
-            "height": 0.0571
+            "height": 0.0555
           }
         }
       ],
