@@ -181,6 +181,21 @@ describe('drawComposite', () => {
     expect(calls.find(([name, source]) => name === 'drawImage' && source === 'S2')).toEqual(['drawImage', 'S2', 760, 1690, 120, 120]);
   });
 
+  it('composes a visitor-less fallback: the raw photo fills the window under the frame', () => {
+    const { ctx, calls } = recordingContext();
+    const report = drawComposite(
+      ctx,
+      input({
+        shots: [{ window: { x: 44, y: 220, width: 992, height: 1430 }, background: { source: 'RAW', width: 1080, height: 1920 } }],
+      }),
+    );
+    expect(report.layers).toEqual(['background', 'frame', 'sponsor:sponsor-primary', 'sponsor:sponsor-secondary']);
+    expect(calls.filter(([name]) => name === 'drawImage').map(([, source]) => source)).toEqual(['RAW', 'FRAME', 'S1', 'S2']);
+    // The reported placement is the window cover-fill.
+    expect(report.placement.rect).toEqual({ x: 44, y: 220, width: 992, height: 1430 });
+    expect(report.subjectUpscale).toBeCloseTo(Math.max(992 / 1080, 1430 / 1920));
+  });
+
   it('reports when the visitor is enlarged beyond the captured pixels', () => {
     const { ctx } = recordingContext();
     const small = drawComposite(ctx, input({ foreground: { source: 'FG', width: 300, height: 400 }, subjectBox: [100, 40, 200, 380] }));

@@ -87,7 +87,7 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
   useEffect(() => {
     if (failed) return;
     if (!capture) {
-      send({ type: 'FAILED', error: { code: 'processing', retryable: false, retake: true } });
+      send({ type: 'FAILED', error: { code: 'processing', retryable: false, retake: true, ref: 'NO_CAPTURE' } });
       return;
     }
     const controller = new AbortController();
@@ -123,6 +123,9 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
     )
       .then((result) => {
         if (controller.signal.aborted) return;
+        // A fallback photo (background removal failed) is a normal result;
+        // the ref is for support logs, not the guest.
+        if (result.fallbackRef) console.info(`photobooth fallback compose: ${result.fallbackRef}`);
         onFinal(result.final.blob);
         if (result.delivery) {
           send({ type: 'DELIVERED', token: result.delivery.token, expiresAt: result.delivery.expiresAt });
@@ -135,7 +138,7 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
         const sessionError =
           error instanceof PipelineError
             ? error.sessionError
-            : ({ code: 'processing', retryable: true, retake: false } as const);
+            : ({ code: 'processing', retryable: true, retake: false, ref: 'UNEXPECTED' } as const);
         send({ type: 'FAILED', error: sessionError });
       });
     return () => controller.abort();
@@ -143,12 +146,13 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
   }, [failed, capture, captures, template, frame, session.backgroundId, session.shotBackgrounds, send, assetUrl, onFinal]);
 
   if (session.error) {
-    const { code, retryable, retake } = session.error;
+    const { code, retryable, retake, ref } = session.error;
     return (
       <Screen className="justify-center gap-12">
         <p role="alert" className="max-w-2xl text-3xl leading-snug">
           {t(`error.${code}`) || t('error.generic')}
         </p>
+        {ref && <p className="text-base opacity-50">ref: {ref}</p>}
         <div className="flex flex-col items-center gap-4">
           {retryable && <KioskButton onClick={() => send({ type: 'RETRY' })}>{t('action.retry')}</KioskButton>}
           {retake && <KioskButton onClick={() => send({ type: 'RETAKE' })}>{t('action.retake')}</KioskButton>}

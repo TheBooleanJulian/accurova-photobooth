@@ -5,6 +5,7 @@ import {
   ImageCaptureProvider,
   StreamCaptureProvider,
   evaluateQuality,
+  frontFramesMirrored,
   selectProvider,
   stillSmallerThanStream,
   toCameraError,
@@ -289,7 +290,11 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
     try {
       const still = new ImageCaptureProvider(manager);
       await still.initialize();
-      const frame = new StreamCaptureProvider(manager, () => videoRef.current);
+      // iOS delivers front-camera frames mirrored; un-mirror stream captures
+      // there so the finished photo is true orientation (preview stays CSS-mirrored).
+      const frame = new StreamCaptureProvider(manager, () => videoRef.current, {
+        flipHorizontal: facing === 'user' && frontFramesMirrored(),
+      });
       const capabilities = await Promise.all([still.getCapabilities(), frame.getCapabilities()]);
       // Native capture needs a person at the system camera UI, so the kiosk never uses it.
       const override = template.capture.providerOverride === 'native' ? 'auto' : template.capture.providerOverride;

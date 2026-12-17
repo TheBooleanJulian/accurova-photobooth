@@ -99,13 +99,23 @@ describe('runPipeline (simulated services)', () => {
   });
 
   it.each([
-    ['no person found', new ApiError('job-failed', 'x', undefined, 'no-subject'), 'segment', { code: 'no-subject', retryable: false, retake: true }],
-    ['job timed out on the server', new ApiError('job-failed', 'x', undefined, 'timeout'), 'segment', { code: 'timeout', retryable: true, retake: false }],
-    ['provider failed', new ApiError('job-failed', 'x', undefined, 'provider-error'), 'segment', { code: 'processing', retryable: true, retake: false }],
-    ['kiosk stopped waiting', new ApiError('timeout', 'x'), 'segment', { code: 'timeout', retryable: true, retake: false }],
-  ] as const)('maps a segmentation failure: %s', async (_name, failure, step, sessionError) => {
+    ['no person found', new ApiError('job-failed', 'x', undefined, 'no-subject'), 'NO_SUBJECT'],
+    ['job timed out on the server', new ApiError('job-failed', 'x', undefined, 'timeout'), 'SEG_TIMEOUT'],
+    ['provider failed', new ApiError('job-failed', 'x', undefined, 'provider-error'), 'SEG_FAILED'],
+  ] as const)('falls back to the raw photo when server segmentation fails: %s', async (_name, failure, ref) => {
     const { deps } = setup({ waitForJob: vi.fn().mockRejectedValue(failure) });
-    await expect(runPipeline(input, deps)).rejects.toMatchObject({ step, sessionError });
+    const result = await runPipeline(input, deps);
+    expect(result.fallbackRef).toBe(ref);
+    expect(result.final.blob).toBe(finalBlob);
+    expect(deps.render).toHaveBeenCalledWith(expect.objectContaining({ shots: [expect.objectContaining({ rawPhoto: expect.anything() })] }));
+  });
+
+  it('still maps a kiosk-side wait timeout to a retryable segment failure', async () => {
+    const { deps } = setup({ waitForJob: vi.fn().mockRejectedValue(new ApiError('timeout', 'x')) });
+    await expect(runPipeline(input, deps)).rejects.toMatchObject({
+      step: 'segment',
+      sessionError: { code: 'timeout', retryable: true, retake: false, ref: 'SEG_TIMEOUT' },
+    });
   });
 
   it('reports an unconfigured service as not retryable and a rejected image as a retake', async () => {
@@ -198,5 +208,131 @@ describe('runPipeline with queued delivery (offline printing)', () => {
       step: 'deliver',
       sessionError: { code: 'delivery', retryable: true },
     });
+  });
+});
+
+describe('runPipeline raw-photo fallback (segmentation failure)', () => {
+  const cutout = {
+    foreground: { source: 'FG' as unknown as CanvasImageSource, width: 1080, height: 1920 },
+    subjectBox: [10, 20, 300, 400] as [number, number, number, number],
+  };
+  const rawDrawable = { source: 'RAW' as unknown as CanvasImageSource, width: 1080, height: 1920 };
+
+  it('composes the raw capture when on-device segmentation throws', async () => {
+    const { deps } = setup();
+    const enqueueDelivery = vi.fn(async () => ({ id: 'local-fb' }));
+    const result = await runPipeline(input, {
+      ...deps,
+      decodeForeground: vi.fn(async () => rawDrawable),
+      segmentLocally: vi.fn().mockRejectedValue(new Error('GPU delegate crashed')),
+      enqueueDelivery,
+    });
+    expect(result.fallbackRef).toBe('SEG_FAILED');
+    expect(result.final.blob).toBe(finalBlob);
+    expect(result.localDeliveryId).toBe('local-fb');
+    // The render got the raw photo, not a cut-out.
+    expect(deps.render).toHaveBeenCalledWith(
+      expect.objectContaining({ rawPhoto: rawDrawable, shots: [{ rawPhoto: rawDrawable }] }),
+    );
+    expect(enqueueDelivery).toHaveBeenCalledWith(expect.objectContaining({ blob: finalBlob }));
+  });
+
+  it('falls back with SEG_TIMEOUT when segmentation stalls past its budget', async () => {
+    const { deps } = setup();
+    const result = await runPipeline(input, {
+      ...deps,
+      decodeForeground: vi.fn(async () => rawDrawable),
+      segmentLocally: vi.fn(() => new Promise<never>(() => undefined)),
+      segmentTimeoutMs: 5,
+      enqueueDelivery: vi.fn(async () => ({ id: 'local-fb' })),
+    });
+    expect(result.fallbackRef).toBe('SEG_TIMEOUT');
+    expect(result.final.blob).toBe(finalBlob);
+  });
+
+  it('falls back with NO_SUBJECT instead of a retake dead-end', async () => {
+    const { deps } = setup();
+    const result = await runPipeline(input, {
+      ...deps,
+      decodeForeground: vi.fn(async () => rawDrawable),
+      segmentLocally: vi
+        .fn()
+        .mockRejectedValue(new ApiError('job-failed', 'Nobody was found in the photo.', undefined, 'no-subject')),
+      enqueueDelivery: vi.fn(async () => ({ id: 'local-fb' })),
+    });
+    expect(result.fallbackRef).toBe('NO_SUBJECT');
+    expect(result.final.blob).toBe(finalBlob);
+  });
+
+  it('falls back per shot: one failed strip shot keeps the other cut-outs', async () => {
+    const { deps } = setup();
+    const shot2 = new Blob(['shot2'], { type: 'image/jpeg' });
+    const segment = vi
+      .fn()
+      .mockResolvedValueOnce(cutout)
+      .mockRejectedValueOnce(new Error('mask exploded'));
+    const result = await runPipeline(
+      { ...input, captures: [capture, shot2] },
+      {
+        ...deps,
+        decodeForeground: vi.fn(async () => rawDrawable),
+        segmentLocally: segment,
+        enqueueDelivery: vi.fn(async () => ({ id: 'local-fb' })),
+      },
+    );
+    expect(result.fallbackRef).toBe('SEG_FAILED');
+    expect(deps.render).toHaveBeenCalledWith(
+      expect.objectContaining({
+        shots: [
+          expect.objectContaining({ foreground: cutout.foreground, subjectBox: cutout.subjectBox }),
+          { rawPhoto: rawDrawable },
+        ],
+      }),
+    );
+  });
+
+  it('retries compose with raw photos when composing cut-outs fails', async () => {
+    const { deps } = setup();
+    const render = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('canvas lost'))
+      .mockResolvedValue({ blob: finalBlob, width: 1080, height: 1920, report: {} } as ComposeResult);
+    const result = await runPipeline(input, {
+      ...deps,
+      decodeForeground: vi.fn(async () => rawDrawable),
+      segmentLocally: vi.fn(async () => cutout),
+      render,
+      enqueueDelivery: vi.fn(async () => ({ id: 'local-fb' })),
+    });
+    expect(result.fallbackRef).toBe('COMPOSE_FAILED');
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(render.mock.calls[1]![0]).toMatchObject({ shots: [{ rawPhoto: rawDrawable }] });
+  });
+
+  it('falls back on the server path when the segmentation job fails', async () => {
+    const { api, deps } = setup({
+      waitForJob: vi
+        .fn()
+        .mockRejectedValue(new ApiError('job-failed', 'Nobody was found in the photo.', undefined, 'no-subject')),
+    });
+    const result = await runPipeline(input, {
+      ...deps,
+      decodeForeground: vi.fn(async () => rawDrawable),
+    });
+    expect(result.fallbackRef).toBe('NO_SUBJECT');
+    expect(result.sessionId).toBe('s1');
+    expect(api.uploadResult).toHaveBeenCalledWith('s1', finalBlob);
+  });
+
+  it('carries a guest-safe ref on failures that still reach the error screen', async () => {
+    const { deps } = setup();
+    deps.render = vi.fn().mockRejectedValue(new Error('canvas lost'));
+    await expect(
+      runPipeline(input, {
+        ...deps,
+        decodeForeground: vi.fn(async () => rawDrawable),
+        segmentLocally: vi.fn().mockRejectedValue(new Error('model gone')),
+      }),
+    ).rejects.toMatchObject({ step: 'compose', sessionError: { ref: 'COMPOSE_FAILED', retryable: true } });
   });
 });

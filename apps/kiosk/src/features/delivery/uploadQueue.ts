@@ -1,5 +1,6 @@
 import { get, set } from 'idb-keyval';
 import { ApiError, type PhotoboothApi } from '../../services/api';
+import { makeDeliveryCopy } from './deliveryCopy';
 
 /**
  * The offline delivery queue.
@@ -24,8 +25,13 @@ export interface QueuedDelivery {
   templateId: string;
   /** Server session, once one exists. Created by the queue when null. */
   serverSessionId: string | null;
-  /** The finished photograph (JPEG). */
+  /** The finished photograph at print resolution (JPEG). Kept for printing and reprints. */
   blob: Blob;
+  /**
+   * Downscaled copy uploaded for the download link (see deliveryCopy).
+   * Optional: records queued before it existed generate one at drain time.
+   */
+  deliveryBlob?: Blob;
   /** Frame used; decides whether the photo can be printed. */
   frameId: string | null;
   createdAt: number;
@@ -98,6 +104,8 @@ export interface DeliveryQueue {
 export interface DeliveryQueueOptions {
   now?: () => number;
   newId?: () => string;
+  /** Builds the downscaled upload copy; defaults to makeDeliveryCopy. */
+  makeDeliveryCopy?: (blob: Blob) => Promise<Blob>;
 }
 
 const defaultId = (): string =>
@@ -108,6 +116,7 @@ const defaultId = (): string =>
 export function createDeliveryQueue(storage: QueueStorage, options: DeliveryQueueOptions = {}): DeliveryQueue {
   const now = options.now ?? (() => Date.now());
   const newId = options.newId ?? defaultId;
+  const deliveryCopy = options.makeDeliveryCopy ?? makeDeliveryCopy;
   // Serialises queue mutations so a drain and an enqueue never clobber each other.
   let chain: Promise<unknown> = Promise.resolve();
   const locked = <T>(work: () => Promise<T>): Promise<T> => {
@@ -123,14 +132,18 @@ export function createDeliveryQueue(storage: QueueStorage, options: DeliveryQueu
     if (!record.serverSessionId) {
       record.serverSessionId = (await api.createSession(record.templateId)).sessionId;
     }
+    // Upload the downscaled delivery copy, not the print-resolution blob:
+    // on weak venue WiFi the full-size upload is what delayed the QR code.
+    // Records queued before delivery copies existed get one now.
+    record.deliveryBlob ??= await deliveryCopy(record.blob);
     try {
-      const delivery = await api.uploadResult(record.serverSessionId, record.blob);
+      const delivery = await api.uploadResult(record.serverSessionId, record.deliveryBlob);
       record.delivery = { token: delivery.token, expiresAt: delivery.expiresAt };
     } catch (error) {
       // A session created before a long offline stretch may have expired: start a new one, once.
       if (!sessionGone(error)) throw error;
       record.serverSessionId = (await api.createSession(record.templateId)).sessionId;
-      const delivery = await api.uploadResult(record.serverSessionId, record.blob);
+      const delivery = await api.uploadResult(record.serverSessionId, record.deliveryBlob);
       record.delivery = { token: delivery.token, expiresAt: delivery.expiresAt };
     }
     record.status = 'delivered';
@@ -146,6 +159,7 @@ export function createDeliveryQueue(storage: QueueStorage, options: DeliveryQueu
           templateId: input.templateId,
           serverSessionId: input.serverSessionId,
           blob: input.blob,
+          deliveryBlob: await deliveryCopy(input.blob),
           frameId: input.frameId ?? null,
           createdAt: now(),
           attempts: 0,
