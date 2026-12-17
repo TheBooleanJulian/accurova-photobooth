@@ -44,6 +44,13 @@ export const backgroundSchema = z.object({
   licence: z.string().optional(),
 });
 
+export const sponsorSchema = z.object({
+  id: slug,
+  name: z.string().min(1),
+  asset: assetPath,
+  enabled: z.boolean().default(true),
+});
+
 export const sponsorSlotSchema = z.object({
   id: slug,
   position: z.enum(['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right']),
@@ -79,6 +86,8 @@ export const frameSchema = z.object({
     showBrandLogo: z.boolean(),
     showSponsors: z.boolean(),
   }),
+  /** Copies of this frame side by side on one print sheet (default: print.copies). */
+  printCopies: z.number().int().min(1).max(4).optional(),
   sponsorSlots: z.array(sponsorSlotSchema).default([]),
   placeholder: z.boolean().default(false),
 });
@@ -123,6 +132,8 @@ export const templateSchema = z
     backgrounds: z.array(backgroundSchema).min(1),
     frames: z.array(frameSchema).min(1),
     defaultFrameId: slug,
+    /** Sponsors shown on the welcome screen; frame sponsorSlots place them on prints. */
+    sponsors: z.array(sponsorSchema).default([]),
     output: z.object({
       aspectRatio,
       /** Longest edge of the final JPEG in pixels. 1920 gives 1080×1920 at 9:16. */
@@ -189,6 +200,7 @@ export const localeSchema = z.record(z.string(), z.string());
 export type Composition = z.infer<typeof compositionSchema>;
 export type BackgroundConfig = z.infer<typeof backgroundSchema>;
 export type SponsorSlot = z.infer<typeof sponsorSlotSchema>;
+export type SponsorConfig = z.infer<typeof sponsorSchema>;
 export type FrameConfig = z.infer<typeof frameSchema>;
 export type CaptureConfig = z.infer<typeof captureConfigSchema>;
 export type TemplateConfig = z.infer<typeof templateSchema>;

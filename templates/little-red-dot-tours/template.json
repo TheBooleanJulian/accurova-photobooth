@@ -158,15 +158,15 @@
     {
       "id": "lrdt-standard-frame",
       "name": "Little Red Dot Tours classic (1 photo)",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "asset": "frames/lrdt-standard-frame.svg",
       "format": "svg",
       "targetAspectRatio": "9:16",
       "photoWindow": {
         "x": 0.0407,
-        "y": 0.1146,
+        "y": 0.1188,
         "width": 0.9185,
-        "height": 0.7448
+        "height": 0.7406
       },
       "windowComposition": {
         "subjectAnchorX": 0.5,
@@ -180,19 +180,56 @@
       },
       "sponsorSlots": [
         {
-          "id": "sponsor-accurova-placeholder",
+          "id": "sponsor-accurova",
           "position": "bottom-center",
           "asset": "sponsors/accurova-placeholder.png",
           "enabled": true,
           "box": {
-            "x": 0.25,
-            "y": 0.8802,
-            "width": 0.5,
-            "height": 0.0625
+            "x": 0.3,
+            "y": 0.8797,
+            "width": 0.4,
+            "height": 0.0229
+          }
+        },
+        {
+          "id": "sponsor-royal-wings-travel",
+          "position": "bottom-left",
+          "asset": "sponsors/royal-wings-travel.svg",
+          "enabled": true,
+          "box": {
+            "x": 0.055,
+            "y": 0.9083,
+            "width": 0.27,
+            "height": 0.0333
+          }
+        },
+        {
+          "id": "sponsor-soflle",
+          "position": "bottom-center",
+          "asset": "sponsors/soflle.svg",
+          "enabled": true,
+          "box": {
+            "x": 0.365,
+            "y": 0.9083,
+            "width": 0.27,
+            "height": 0.0333
+          }
+        },
+        {
+          "id": "sponsor-8hours-sg",
+          "position": "bottom-right",
+          "asset": "sponsors/8hours-sg.svg",
+          "enabled": true,
+          "box": {
+            "x": 0.675,
+            "y": 0.9083,
+            "width": 0.27,
+            "height": 0.0333
           }
         }
       ],
-      "placeholder": true
+      "placeholder": true,
+      "printCopies": 1
     },
     {
       "id": "lrdt-strip-frame",
@@ -245,18 +282,55 @@
           }
         },
         {
-          "id": "sponsor-accurova-placeholder",
+          "id": "sponsor-accurova",
           "position": "bottom-center",
           "asset": "sponsors/accurova-placeholder.png",
           "enabled": true,
           "box": {
-            "x": 0.12,
-            "y": 0.9415,
-            "width": 0.76,
-            "height": 0.042
+            "x": 0.27,
+            "y": 0.937,
+            "width": 0.46,
+            "height": 0.0203
+          }
+        },
+        {
+          "id": "sponsor-royal-wings-travel",
+          "position": "bottom-left",
+          "asset": "sponsors/royal-wings-travel.svg",
+          "enabled": true,
+          "box": {
+            "x": 0.07,
+            "y": 0.96,
+            "width": 0.25,
+            "height": 0.0203
+          }
+        },
+        {
+          "id": "sponsor-soflle",
+          "position": "bottom-center",
+          "asset": "sponsors/soflle.svg",
+          "enabled": true,
+          "box": {
+            "x": 0.375,
+            "y": 0.96,
+            "width": 0.25,
+            "height": 0.0203
+          }
+        },
+        {
+          "id": "sponsor-8hours-sg",
+          "position": "bottom-right",
+          "asset": "sponsors/8hours-sg.svg",
+          "enabled": true,
+          "box": {
+            "x": 0.68,
+            "y": 0.96,
+            "width": 0.25,
+            "height": 0.0203
           }
         }
-      ]
+      ],
+      "printCopies": 2
     }
   ],
   "defaultFrameId": "lrdt-strip-frame",
@@ -276,7 +350,7 @@
     },
     "dpi": 300,
     "copies": 2,
-    "safeMarginMm": 2,
+    "safeMarginMm": 4,
     "frames": [
       "lrdt-strip-frame",
       "lrdt-standard-frame"
@@ -284,5 +358,31 @@
   },
   "session": {
     "idleResetSeconds": 90
-  }
+  },
+  "sponsors": [
+    {
+      "id": "accurova",
+      "name": "Accurova",
+      "asset": "sponsors/accurova-placeholder.png",
+      "enabled": true
+    },
+    {
+      "id": "royal-wings-travel",
+      "name": "Royal Wings Travel",
+      "asset": "sponsors/royal-wings-travel.svg",
+      "enabled": true
+    },
+    {
+      "id": "soflle",
+      "name": "SOFLLE",
+      "asset": "sponsors/soflle.svg",
+      "enabled": true
+    },
+    {
+      "id": "8hours-sg",
+      "name": "8hours.sg",
+      "asset": "sponsors/8hours-sg.svg",
+      "enabled": true
+    }
+  ]
 }

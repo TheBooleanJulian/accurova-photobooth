@@ -114,4 +114,51 @@ describe('delivery queue', () => {
     expect(result.delivered.map((r) => r.id)).toEqual([fresh.id]);
     expect(now()).toBeGreaterThan(fresh.createdAt - 1);
   });
+
+  it('uploads the downscaled delivery copy but keeps the print-resolution blob', async () => {
+    const storage = memoryQueueStorage();
+    const copy = new Blob(['small'], { type: 'image/jpeg' });
+    const makeCopy = vi.fn(async () => copy);
+    const queue = createDeliveryQueue(storage, { now: () => 5_000, newId: () => 'local-1', makeDeliveryCopy: makeCopy });
+    const api: QueueApi = {
+      createSession: vi.fn<QueueApi['createSession']>(async () => ({ sessionId: 's1' }) as Awaited<ReturnType<QueueApi['createSession']>>),
+      uploadResult: vi.fn<QueueApi['uploadResult']>(async () => delivery),
+    };
+
+    const record = await queue.enqueue({ templateId: 'lrdt', serverSessionId: 's1', blob });
+    expect(makeCopy).toHaveBeenCalledWith(blob);
+    expect(record.deliveryBlob).toBe(copy);
+
+    await queue.drain(api);
+    expect(api.uploadResult).toHaveBeenCalledWith('s1', copy);
+    // The full-resolution blob is untouched, so reprints stay print quality.
+    expect((await queue.get(record.id))?.blob).toBe(blob);
+  });
+
+  it('generates a delivery copy at drain time for records queued before copies existed', async () => {
+    const storage = memoryQueueStorage();
+    storage.records.push({
+      id: 'legacy-1',
+      templateId: 'lrdt',
+      serverSessionId: 's1',
+      blob,
+      frameId: null,
+      createdAt: 1,
+      attempts: 0,
+      nextAttemptAt: 0,
+      status: 'queued',
+      delivery: null,
+      lastError: null,
+    });
+    const copy = new Blob(['small'], { type: 'image/jpeg' });
+    const queue = createDeliveryQueue(storage, { now: () => 5_000, makeDeliveryCopy: async () => copy });
+    const api: QueueApi = {
+      createSession: vi.fn<QueueApi['createSession']>(async () => ({ sessionId: 's1' }) as Awaited<ReturnType<QueueApi['createSession']>>),
+      uploadResult: vi.fn<QueueApi['uploadResult']>(async () => delivery),
+    };
+
+    await queue.drain(api);
+    expect(api.uploadResult).toHaveBeenCalledWith('s1', copy);
+    expect((await queue.get('legacy-1'))?.deliveryBlob).toBe(copy);
+  });
 });

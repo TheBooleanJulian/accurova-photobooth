@@ -174,7 +174,7 @@ function engine(over: Partial<ConstructorParameters<typeof FrameEngine>[1]> = {}
 describe('FrameEngine (simulated assets)', () => {
   it('loads the frame, its pixel window and its sponsor slots', async () => {
     const loaded = await engine().load(frame, output);
-    expect(loaded.window).toEqual({ x: 44, y: 220, width: 992, height: 1430 });
+    expect(loaded.window).toEqual({ x: 44, y: 228, width: 992, height: 1422 });
     expect(loaded.sponsors.map((s) => [s.id, s.align, s.box.x])).toEqual([
       ['sponsor-primary', 'left', 90],
       ['sponsor-secondary', 'right', 650],
@@ -297,7 +297,7 @@ describe('renderFinalImage', () => {
     expect(input.background.source).toBe(`/t/${background.image}`);
     expect(input.frame.source).toBe('FRAME');
     expect(input.sponsors).toHaveLength(2);
-    expect(options).toEqual({ jpegQuality: 0.93 });
+    expect(options).toEqual({ jpegQuality: 0.93, padToAspect: { aspect: 100 / 148, color: '#F7F0E3' } });
     expect(input.shots).toBeUndefined();
   });
 

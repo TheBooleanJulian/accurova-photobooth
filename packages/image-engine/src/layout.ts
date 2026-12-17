@@ -159,3 +159,27 @@ export function placeSubject(input: SubjectPlacementInput): SubjectPlacement {
     clamped,
   };
 }
+
+export interface PaddedSize {
+  size: Size;
+  /** Where the original image's top-left corner lands inside the padded canvas. */
+  offset: { x: number; y: number };
+}
+
+/**
+ * Grows `size` with padding until it matches `aspect` (width / height),
+ * centred. Used to make a composed card exactly its print cell's shape, so
+ * even a fill-crop print (e.g. from a phone's photo app) can only ever eat
+ * padding, never artwork.
+ */
+export function padToAspect(size: Size, aspect: number): PaddedSize {
+  if (!(aspect > 0)) throw new Error('A pad aspect must be positive');
+  const current = size.width / size.height;
+  if (Math.abs(current - aspect) / aspect < 0.001) return { size, offset: { x: 0, y: 0 } };
+  if (current < aspect) {
+    const width = Math.round(size.height * aspect);
+    return { size: { width, height: size.height }, offset: { x: Math.round((width - size.width) / 2), y: 0 } };
+  }
+  const height = Math.round(size.width / aspect);
+  return { size: { width: size.width, height }, offset: { x: 0, y: Math.round((height - size.height) / 2) } };
+}

@@ -5,6 +5,7 @@ export * from './CameraDeviceRegistry';
 export * from './CameraDiagnostics';
 export * from './ImageCaptureProvider';
 export * from './StreamCaptureProvider';
+export * from './mirroredFrames';
 export * from './NativeCaptureProvider';
 export * from './SimulatedCaptureProvider';
 export * from './measureImage';

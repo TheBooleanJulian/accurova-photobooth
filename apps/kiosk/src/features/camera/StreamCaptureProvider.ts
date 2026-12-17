@@ -10,31 +10,73 @@ export interface FrameSource {
 /** Encodes the current frame of `source` at its full intrinsic size. */
 export type FrameEncoder = (source: FrameSource, mimeType: string, quality: number) => Promise<Blob>;
 
-export const canvasFrameEncoder: FrameEncoder = (source, mimeType, quality) =>
-  new Promise((resolve, reject) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = source.videoWidth;
-    canvas.height = source.videoHeight;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return reject(new CameraError('unknown', 'Canvas 2D is unavailable.'));
-    ctx.drawImage(source as HTMLVideoElement, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(
-      (blob) => {
-        // Release the backing store promptly; iPadOS has a tight canvas memory budget.
-        canvas.width = 0;
-        canvas.height = 0;
-        if (blob) resolve(blob);
-        else reject(new CameraError('unknown', 'The frame could not be encoded.'));
-      },
-      mimeType,
-      quality,
-    );
-  });
+/** The slice of a 2D context `drawFrame` needs; a fake can stand in for tests. */
+export interface FrameContext {
+  save(): void;
+  restore(): void;
+  translate(x: number, y: number): void;
+  scale(x: number, y: number): void;
+  drawImage(source: CanvasImageSource, dx: number, dy: number, dw: number, dh: number): void;
+}
+
+/**
+ * Draws one video frame into a width×height context. With `flipHorizontal`
+ * the frame is mirrored back to true orientation: iOS hands front-camera
+ * frames to canvas already mirrored (the preview's CSS flip hides that
+ * while posing), so without this the finished photo comes out reversed.
+ */
+export function drawFrame(
+  ctx: FrameContext,
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  flipHorizontal: boolean,
+): void {
+  ctx.save();
+  if (flipHorizontal) {
+    ctx.translate(width, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(source, 0, 0, width, height);
+  ctx.restore();
+}
+
+/** A FrameEncoder that draws through `drawFrame`, optionally un-mirroring the frame. */
+export function makeCanvasFrameEncoder(flipHorizontal = false): FrameEncoder {
+  return (source, mimeType, quality) =>
+    new Promise((resolve, reject) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = source.videoWidth;
+      canvas.height = source.videoHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return reject(new CameraError('unknown', 'Canvas 2D is unavailable.'));
+      drawFrame(ctx, source as HTMLVideoElement, canvas.width, canvas.height, flipHorizontal);
+      canvas.toBlob(
+        (blob) => {
+          // Release the backing store promptly; iPadOS has a tight canvas memory budget.
+          canvas.width = 0;
+          canvas.height = 0;
+          if (blob) resolve(blob);
+          else reject(new CameraError('unknown', 'The frame could not be encoded.'));
+        },
+        mimeType,
+        quality,
+      );
+    });
+}
+
+export const canvasFrameEncoder: FrameEncoder = makeCanvasFrameEncoder(false);
 
 export interface StreamCaptureOptions {
   mimeType?: string;
   quality?: number;
   encode?: FrameEncoder;
+  /**
+   * Un-mirror the captured frame. Set when the platform delivers
+   * front-camera frames already mirrored (iOS; see mirroredFrames).
+   * The live preview keeps its own CSS mirror either way.
+   */
+  flipHorizontal?: boolean;
 }
 
 /**
@@ -47,6 +89,7 @@ export class StreamCaptureProvider implements CameraCaptureProvider {
   private readonly mimeType: string;
   private readonly quality: number;
   private readonly encode: FrameEncoder;
+  private readonly flipHorizontal: boolean;
 
   constructor(
     private readonly manager: CameraManager,
@@ -55,7 +98,8 @@ export class StreamCaptureProvider implements CameraCaptureProvider {
   ) {
     this.mimeType = options.mimeType ?? 'image/jpeg';
     this.quality = options.quality ?? 0.95;
-    this.encode = options.encode ?? canvasFrameEncoder;
+    this.flipHorizontal = options.flipHorizontal ?? false;
+    this.encode = options.encode ?? makeCanvasFrameEncoder(this.flipHorizontal);
   }
 
   async initialize(): Promise<void> {}
@@ -97,6 +141,7 @@ export class StreamCaptureProvider implements CameraCaptureProvider {
       metadata: {
         nativeStill: false,
         encoderQuality: this.quality,
+        flippedHorizontal: this.flipHorizontal,
         trackWidth: info?.width,
         trackHeight: info?.height,
         frameRate: info?.frameRate,

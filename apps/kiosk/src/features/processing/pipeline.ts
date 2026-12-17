@@ -3,6 +3,7 @@ import type { DeliveryResult, JobView } from '@accurova/shared-types';
 import type { BackgroundConfig, TemplateConfig } from '@accurova/template-engine';
 import { ApiError, type PhotoboothApi } from '../../services/api';
 import type { CompositeRequest } from '../compositing/Compositor';
+import { makeDeliveryCopy } from '../delivery/deliveryCopy';
 import type { LoadedFrame } from '../frames/FrameEngine';
 import type { SessionError } from '../session/sessionMachine';
 
@@ -47,6 +48,12 @@ export interface PipelineResult {
   localDeliveryId: string | null;
   final: ComposeResult;
   job: JobView;
+  /**
+   * Set when background removal failed and the photo was composed from the
+   * raw capture instead (guest-safe code, e.g. SEG_TIMEOUT). Null on the
+   * normal path.
+   */
+  fallbackRef: string | null;
 }
 
 type Api = Pick<
@@ -64,6 +71,8 @@ export interface PipelineDeps {
   sleep?: (ms: number) => Promise<void>;
   /** How long to wait for segmentation before failing (default 90 s). */
   jobTimeoutMs?: number;
+  /** How long on-device segmentation may take before the raw-photo fallback (default 30 s). */
+  segmentTimeoutMs?: number;
   /**
    * Background removal on the device. When given, the original is not uploaded
    * and no server job runs: session → segment (device) → compose → deliver.
@@ -84,25 +93,63 @@ export interface PipelineDeps {
   }) => Promise<{ id: string }>;
 }
 
+/** On-device segmentation exceeded its budget; the raw-photo fallback takes over. */
+export class SegmentTimeoutError extends Error {
+  constructor() {
+    super('On-device segmentation timed out');
+    this.name = 'SegmentTimeoutError';
+  }
+}
+
+/** Guest-safe diagnostic code for a segmentation failure. */
+export function segmentRef(error: unknown): string {
+  if (error instanceof SegmentTimeoutError) return 'SEG_TIMEOUT';
+  if (error instanceof ApiError && error.jobError === 'no-subject') return 'NO_SUBJECT';
+  if (error instanceof ApiError && (error.jobError === 'timeout' || error.code === 'timeout')) return 'SEG_TIMEOUT';
+  return 'SEG_FAILED';
+}
+
+/** Guest-safe diagnostic code for any pipeline failure, by step and cause. */
+export function failureRef(error: unknown, step: PipelineStep): string {
+  if (step === 'segment') return segmentRef(error);
+  if (error instanceof ApiError) {
+    if (error.code === 'network') return 'NETWORK';
+    if (error.code === 'timeout') return 'TIMEOUT';
+    if (error.code === 'not-configured' || error.status === 503) return 'NOT_CONFIGURED';
+    if (error.status === 413 || error.status === 415) return 'IMAGE_REFUSED';
+  }
+  switch (step) {
+    case 'session':
+      return 'SESSION_FAILED';
+    case 'upload':
+      return 'UPLOAD_FAILED';
+    case 'compose':
+      return 'COMPOSE_FAILED';
+    case 'deliver':
+      return 'DELIVER_FAILED';
+  }
+}
+
 function toSessionError(error: unknown, step: PipelineStep): SessionError {
+  const ref = failureRef(error, step);
   if (error instanceof ApiError) {
     if (error.code === 'job-failed') {
       return error.jobError === 'no-subject'
-        ? { code: 'no-subject', retryable: false, retake: true }
-        : { code: error.jobError === 'timeout' ? 'timeout' : 'processing', retryable: true, retake: false };
+        ? { code: 'no-subject', retryable: false, retake: true, ref }
+        : { code: error.jobError === 'timeout' ? 'timeout' : 'processing', retryable: true, retake: false, ref };
     }
-    if (error.code === 'timeout') return { code: 'timeout', retryable: true, retake: false };
-    if (error.code === 'network') return { code: 'network', retryable: true, retake: false };
+    if (error.code === 'timeout') return { code: 'timeout', retryable: true, retake: false, ref };
+    if (error.code === 'network') return { code: 'network', retryable: true, retake: false, ref };
     if (error.code === 'not-configured' || error.status === 503) {
-      return { code: 'not-configured', retryable: false, retake: false };
+      return { code: 'not-configured', retryable: false, retake: false, ref };
     }
     // The server refused the image itself (not a JPEG, too large): another attempt needs a new photo.
     if (step === 'upload' && (error.status === 413 || error.status === 415)) {
-      return { code: 'processing', retryable: false, retake: true };
+      return { code: 'processing', retryable: false, retake: true, ref };
     }
-    if (error.status === 409) return { code: 'processing', retryable: false, retake: true };
+    if (error.status === 409) return { code: 'processing', retryable: false, retake: true, ref };
   }
-  return { code: step === 'deliver' ? 'delivery' : 'processing', retryable: true, retake: false };
+  return { code: step === 'deliver' ? 'delivery' : 'processing', retryable: true, retake: false, ref };
 }
 
 const transient = (error: unknown) =>
@@ -166,8 +213,75 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
       return { delivery: null, localDeliveryId: id };
     }
     if (!serverSessionId) throw new ApiError('not-configured', 'No server session to deliver to.');
-    const delivery = await retrying(() => deps.api.uploadResult(serverSessionId, final.blob));
+    // Upload the downscaled delivery copy; the print-resolution blob never
+    // needs to cross the venue WiFi (see delivery/deliveryCopy).
+    const upload = await makeDeliveryCopy(final.blob);
+    const delivery = await retrying(() => deps.api.uploadResult(serverSessionId, upload));
     return { delivery, localDeliveryId: null };
+  };
+
+  /** Races on-device segmentation against its budget; a stall becomes SEG_TIMEOUT. */
+  const segmentWithTimeout = async (shot: Blob) => {
+    const budget = deps.segmentTimeoutMs ?? 30_000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        deps.segmentLocally!(shot),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new SegmentTimeoutError()), budget);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  type Cut = { foreground: Drawable<CanvasImageSource>; subjectBox: [number, number, number, number] };
+  type ShotCut = Cut | { rawPhoto: Drawable<CanvasImageSource> };
+
+  /** Decodes every capture as a raw-photo shot (the no-background-removal fallback). */
+  const rawShots = async (): Promise<ShotCut[]> => {
+    const shots: ShotCut[] = [];
+    for (const shot of input.captures?.length ? input.captures : [input.capture]) {
+      shots.push({ rawPhoto: await deps.decodeForeground(shot) });
+    }
+    return shots;
+  };
+
+  /**
+   * Composes the shots. If composing the cut-outs fails (canvas or asset
+   * trouble), retries once with every shot as its raw photo, so the guest
+   * still reaches the result screen. Returns the fallback ref when used.
+   */
+  const renderShots = async (
+    cuts: ShotCut[],
+    fallbackRef: string | null,
+  ): Promise<{ final: ComposeResult; fallbackRef: string | null }> => {
+    const render = (shots: ShotCut[]) => {
+      const first = shots[0]!;
+      return deps.render({
+        template: input.template,
+        background: input.background,
+        frame: input.frame,
+        foreground: 'foreground' in first ? first.foreground : undefined,
+        subjectBox: 'foreground' in first ? first.subjectBox : undefined,
+        rawPhoto: 'rawPhoto' in first ? first.rawPhoto : undefined,
+        shots:
+          shots.length > 1 || shots.some((s) => 'rawPhoto' in s)
+            ? shots.map((s, i) =>
+                'rawPhoto' in s
+                  ? { rawPhoto: s.rawPhoto }
+                  : { foreground: s.foreground, subjectBox: s.subjectBox, background: input.backgrounds?.[i] },
+              )
+            : undefined,
+      });
+    };
+    try {
+      return { final: await render(cuts), fallbackRef };
+    } catch (error) {
+      if (cuts.every((s) => 'rawPhoto' in s)) throw error;
+      return { final: await render(await rawShots()), fallbackRef: fallbackRef ?? 'COMPOSE_FAILED' };
+    }
   };
 
   const serverSide = async (sessionId: string | null) => {
@@ -181,11 +295,17 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
     enter('upload');
     await retrying(() => deps.api.uploadCapture(id, input.capture));
     enter('segment');
-    const started = await retrying(() => deps.api.startProcessing(id));
-    input.onJob?.(started.jobId);
-    const job = await deps.api.waitForJob(started.jobId, { signal: input.signal, timeoutMs: deps.jobTimeoutMs });
-    const foreground = await retrying(() => deps.api.fetchForeground(job));
-    return { id, job, foreground };
+    try {
+      const started = await retrying(() => deps.api.startProcessing(id));
+      input.onJob?.(started.jobId);
+      const job = await deps.api.waitForJob(started.jobId, { signal: input.signal, timeoutMs: deps.jobTimeoutMs });
+      const foreground = await retrying(() => deps.api.fetchForeground(job));
+      return { id, job, foreground };
+    } catch (error) {
+      // Tag the session so a segmentation fallback can still deliver to it.
+      (error as { sessionId?: string }).sessionId = id;
+      throw error;
+    }
   };
 
   if (deps.segmentLocally) {
@@ -208,21 +328,25 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
         }
       }
       enter('segment');
-      const cuts = [];
+      const cuts: ShotCut[] = [];
+      let fallbackRef: string | null = null;
       for (const shot of input.captures?.length ? input.captures : [input.capture]) {
-        cuts.push(await deps.segmentLocally(shot)); // one at a time: tablets have little memory
+        try {
+          cuts.push(await segmentWithTimeout(shot)); // one at a time: tablets have little memory
+        } catch (error) {
+          if (error instanceof ApiError && error.code === 'aborted') throw error;
+          // Background removal failed on this shot (model error, timeout, or
+          // nobody found): keep the raw capture for this window instead of
+          // dead-ending the guest. The photo is already un-mirrored.
+          fallbackRef ??= segmentRef(error);
+          cuts.push({ rawPhoto: await deps.decodeForeground(shot) });
+        }
       }
-      const cut = cuts[0]!;
       enter('compose');
-      const final = await deps.render({
-        template: input.template,
-        background: input.background,
-        frame: input.frame,
-        foreground: cut.foreground,
-        subjectBox: cut.subjectBox,
-        shots: cuts.length > 1 ? cuts.map((cut, i) => ({ ...cut, background: input.backgrounds?.[i] })) : undefined,
-      });
+      const { final, fallbackRef: composedRef } = await renderShots(cuts, fallbackRef);
       const { delivery, localDeliveryId } = await deliverFinal(sessionId, final);
+      const first = cuts[0]!;
+      const firstDrawable = 'foreground' in first ? first.foreground : first.rawPhoto;
       const job: JobView = {
         jobId: 'on-device',
         sessionId: sessionId ?? 'on-device-local',
@@ -230,12 +354,13 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
         error: null,
         attempts: 1,
         provider: 'on-device',
-        width: cut.foreground.width,
-        height: cut.foreground.height,
-        subjectBox: cut.subjectBox,
+        width: firstDrawable.width,
+        height: firstDrawable.height,
+        subjectBox:
+          'foreground' in first ? first.subjectBox : [0, 0, firstDrawable.width, firstDrawable.height],
         foregroundUrl: null,
       };
-      return { sessionId, delivery, localDeliveryId, final, job };
+      return { sessionId, delivery, localDeliveryId, final, job, fallbackRef: composedRef };
     } catch (error) {
       if (error instanceof ApiError && error.code === 'aborted') throw error;
       throw new PipelineError(step, toSessionError(error, step), (error as Error).message ?? 'Processing failed');
@@ -248,22 +373,42 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
       server = await serverSide(input.sessionId ?? null);
     } catch (error) {
       // A session carried over a reload may have expired on the server: start a new one, once.
-      if (!input.sessionId || !sessionGone(error)) throw error;
-      server = await serverSide(null);
+      if (input.sessionId && sessionGone(error)) {
+        server = await serverSide(null);
+      } else if ((step as PipelineStep) === 'segment' && error instanceof ApiError && error.code === 'job-failed') {
+        // Server segmentation failed: compose the raw capture instead of
+        // dead-ending the guest, and deliver to the same session.
+        const sessionId = (error as { sessionId?: string }).sessionId ?? input.sessionId ?? null;
+        enter('compose');
+        const { final, fallbackRef } = await renderShots(await rawShots(), segmentRef(error));
+        const { delivery, localDeliveryId } = await deliverFinal(sessionId, final);
+        const job: JobView = {
+          jobId: 'fallback',
+          sessionId: sessionId ?? 'fallback-local',
+          status: 'done',
+          error: null,
+          attempts: 1,
+          provider: 'raw-fallback',
+          width: final.width,
+          height: final.height,
+          subjectBox: [0, 0, final.width, final.height],
+          foregroundUrl: null,
+        };
+        return { sessionId, delivery, localDeliveryId, final, job, fallbackRef };
+      } else {
+        throw error;
+      }
     }
     if (!server.job.subjectBox) throw new ApiError('job-failed', 'The job has no subject bounds.', undefined, 'internal-error');
 
     enter('compose');
-    const final = await deps.render({
-      template: input.template,
-      background: input.background,
-      frame: input.frame,
-      foreground: await deps.decodeForeground(server.foreground),
-      subjectBox: server.job.subjectBox,
-    });
+    const { final, fallbackRef } = await renderShots(
+      [{ foreground: await deps.decodeForeground(server.foreground), subjectBox: server.job.subjectBox }],
+      null,
+    );
 
     const { delivery, localDeliveryId } = await deliverFinal(server.id, final);
-    return { sessionId: server.id, delivery, localDeliveryId, final, job: server.job };
+    return { sessionId: server.id, delivery, localDeliveryId, final, job: server.job, fallbackRef };
   } catch (error) {
     if (error instanceof ApiError && error.code === 'aborted') throw error;
     throw new PipelineError(step, toSessionError(error, step), (error as Error).message ?? 'Processing failed');

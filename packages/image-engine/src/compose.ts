@@ -1,4 +1,4 @@
-import { coverCrop, fitContain, placeSubject, type Composition, type Rect, type Size, type SubjectBox, type SubjectPlacement } from './layout';
+import { coverCrop, fitContain, padToAspect, placeSubject, type Composition, type Rect, type Size, type SubjectBox, type SubjectPlacement } from './layout';
 
 /** Anything a 2D canvas can draw, with its intrinsic pixel size. */
 export interface Drawable<Source = unknown> extends Size {
@@ -82,12 +82,16 @@ export function drawComposite(ctx: Context2D, input: CompositeInput): CompositeR
   const { output, frame } = input;
   const layers: string[] = [];
   const shots = input.shots ?? [{ window: input.window, foreground: input.foreground, subjectBox: input.subjectBox }];
+  if (shots.length === 0) throw new Error('A composite needs at least one window');
   let first: SubjectPlacement | null = null;
   for (const shot of shots) {
     const placement = drawShot(ctx, input, shot, layers);
     first ??= placement;
   }
-  if (!first) throw new Error('A composite needs at least one visitor');
+  // No visitor in any window: a raw-photo fallback composite (background
+  // removal failed, the capture itself fills the window). Report the
+  // window-cover placement so callers still get a usable report.
+  first ??= coverPlacement(input, shots[0]!);
 
   ctx.drawImage(frame.source, 0, 0, output.width, output.height);
   layers.push('frame');
@@ -99,6 +103,20 @@ export function drawComposite(ctx: Context2D, input: CompositeInput): CompositeR
   }
 
   return { placement: first, layers, subjectUpscale: first.scale };
+}
+
+/** The placement a visitor-less window reports: its picture cover-fills the window. */
+function coverPlacement(input: CompositeInput, shot: CompositeShot): SubjectPlacement {
+  const background = shot.background ?? input.background;
+  const { window } = shot;
+  const scale = Math.max(window.width / background.width, window.height / background.height);
+  return {
+    rect: { ...window },
+    subject: { ...window },
+    scale,
+    anchor: { x: window.x + window.width / 2, y: window.y + window.height },
+    clamped: false,
+  };
 }
 
 /** Background, shadow and visitor for one window, clipped to it. Null when the window has no visitor yet. */
@@ -166,6 +184,12 @@ export interface CanvasLike {
 export interface ComposeOptions {
   jpegQuality?: number;
   createCanvas?: (size: Size) => CanvasLike;
+  /**
+   * Pad the finished card to this aspect ratio (width / height) with `color`,
+   * so the delivered image is exactly its print cell's shape and a fill-crop
+   * print can only eat padding. The artwork itself is never scaled.
+   */
+  padToAspect?: { aspect: number; color: string };
 }
 
 export interface ComposeResult {
@@ -185,14 +209,20 @@ export async function composeFinal(input: CompositeInput, options: ComposeOption
       canvas.height = size.height;
       return canvas as unknown as CanvasLike;
     });
-  const canvas = createCanvas(input.output);
+  const padded = options.padToAspect
+    ? padToAspect(input.output, options.padToAspect.aspect)
+    : { size: input.output, offset: { x: 0, y: 0 } };
+  const canvas = createCanvas(padded.size);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D is unavailable');
 
   // JPEG has no transparency: anything the frame leaves uncovered must be opaque.
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, input.output.width, input.output.height);
+  ctx.fillStyle = options.padToAspect?.color ?? '#000000';
+  ctx.fillRect(0, 0, padded.size.width, padded.size.height);
+  ctx.save();
+  ctx.translate(padded.offset.x, padded.offset.y);
   const report = drawComposite(ctx, input);
+  ctx.restore();
 
   const blob = await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob(
@@ -201,7 +231,7 @@ export async function composeFinal(input: CompositeInput, options: ComposeOption
       options.jpegQuality ?? 0.93,
     ),
   );
-  const { width, height } = input.output;
+  const { width, height } = padded.size;
   // Release canvas memory promptly; tablets have tight budgets.
   canvas.width = 0;
   canvas.height = 0;
