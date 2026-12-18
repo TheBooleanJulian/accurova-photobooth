@@ -409,38 +409,40 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
   const offlineMode = !token && cardState === 'offline';
 
   return (
-    // Scrollable as a backstop: on short portrait viewports the photo row
-    // shrinks first, and Print + Done stay reachable instead of clipping.
-    <Screen className="justify-between gap-4 overflow-y-auto">
-      <Title>{token ? t('result.title') : t('result.readyTitle')}</Title>
-      <div className="flex min-h-0 w-full flex-1 items-center justify-center gap-6 sm:gap-10">
-        {imageUrl && (
-          <img src={imageUrl} alt="" className="max-h-full min-h-0 max-w-[55%] rounded-xl object-contain shadow-2xl" />
-        )}
-        <div className="flex max-w-[38%] min-h-0 flex-col items-center gap-4">
+    // iPad mini portrait (M3): the photo/QR row takes the flexible middle
+    // and shrinks first; the action stack below is shrink-0, so Print,
+    // Save soft copy and Done are always on screen without scrolling.
+    // Done sits alone on the bottom row, centred clear of the fixed
+    // Start-over nav at bottom-left.
+    <Screen className="justify-between gap-4">
+      <Title className="text-3xl sm:text-4xl">{token ? t('result.title') : t('result.readyTitle')}</Title>
+      <div className="flex min-h-0 w-full flex-1 items-stretch justify-center gap-6">
+        <div className="flex min-w-0 flex-1 items-center justify-center">
+          {imageUrl && <img src={imageUrl} alt="" className="max-h-full max-w-full rounded-xl object-contain shadow-2xl" />}
+        </div>
+        <div className="flex w-[248px] shrink-0 flex-col items-center justify-center gap-3">
           {token ? (
             <>
               {/* Generated locally by the QR library from the delivery link: trusted markup. */}
               <div
-                className="w-full max-w-72 overflow-hidden rounded-2xl bg-[var(--k-surface)] p-3 shadow-lg [&>svg]:h-auto [&>svg]:w-full"
+                className="w-full overflow-hidden rounded-2xl bg-[var(--k-surface)] p-3 shadow-lg [&>svg]:h-auto [&>svg]:w-full"
                 dangerouslySetInnerHTML={{ __html: qr }}
               />
-              <p className="text-xl leading-snug opacity-75">{t('result.expiry')}</p>
+              <p className="text-lg leading-snug opacity-75">{t('result.expiry')}</p>
             </>
           ) : (
-            <div className="flex w-full max-w-72 flex-col items-center gap-4 rounded-2xl bg-[var(--k-surface)] p-6 text-center shadow-lg">
+            <div className="flex w-full flex-col items-center gap-4 rounded-2xl bg-[var(--k-surface)] p-6 text-center shadow-lg">
               {!uploadFailed && !offlineMode && <Spinner />}
-              <p className="text-xl leading-snug opacity-85" aria-live="polite">
+              <p className="text-lg leading-snug opacity-85" aria-live="polite">
                 {uploadFailed ? t('result.uploadFailed') : offlineMode ? t('result.offlineNote') : t('result.uploadQueued')}
               </p>
             </div>
           )}
         </div>
       </div>
-      {/* Print controls sit directly under the photo/QR row, Done last, so
-          staff print first and finish second. Renders in both the COMPOSED
-          (upload queued) and DELIVERED (QR shown) states. */}
-      <div className="flex shrink-0 flex-col items-center gap-4">
+      {/* Print first, finish last. Renders in both the COMPOSED (upload
+          queued) and DELIVERED (QR shown) states. */}
+      <div className="flex w-full max-w-[560px] shrink-0 flex-col items-center gap-3">
         {(finalImage || token) && (
           <PrintControl
             template={template}
@@ -450,19 +452,23 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
             onSheetReady={onSheetReady}
           />
         )}
-        {finalImage && (
-          <KioskButton variant="secondary" onClick={() => void saveSoftCopy()}>
-            {savedSoftCopy ? t('result.savedSoftCopy') : t('result.saveSoftCopy')}
-          </KioskButton>
-        )}
+        <div className="flex w-full items-stretch justify-center gap-3">
+          {finalImage && (
+            <KioskButton variant="secondary" onClick={() => void saveSoftCopy()} className="min-h-14 min-w-0 flex-1 px-6 text-xl">
+              {savedSoftCopy ? t('result.savedSoftCopy') : t('result.saveSoftCopy')}
+            </KioskButton>
+          )}
+          <ShareButton blob={finalImage} t={t} />
+        </div>
         {vaultMissing && (
           <p role="alert" className="max-w-xl text-center text-lg leading-snug font-semibold text-[var(--k-primary)]">
             {t('result.storageWarning')}
           </p>
         )}
-        <ShareButton blob={finalImage} t={t} />
         {autoSaved && <p className="max-w-xl text-base leading-snug opacity-75">{t('result.savedNote')}</p>}
-        <KioskButton onClick={() => send({ type: 'DONE' })}>{t('result.done')}</KioskButton>
+        <KioskButton onClick={() => send({ type: 'DONE' })} className="min-w-72">
+          {t('result.done')}
+        </KioskButton>
       </div>
     </Screen>
   );

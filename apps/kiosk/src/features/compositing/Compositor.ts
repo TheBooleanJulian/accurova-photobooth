@@ -52,7 +52,6 @@ type LoadedShot = {
   foreground?: Drawable<CanvasImageSource>;
   subjectBox?: SubjectBox;
   background?: Drawable;
-  composition?: BackgroundConfig['composition'];
 };
 
 /** Window i gets shot i; windows beyond the last shot repeat it or show only the backdrop. */
@@ -119,7 +118,7 @@ export async function renderFinalImage(request: CompositeRequest, deps: Composit
       if (shot.rawPhoto) return { background: shot.rawPhoto };
       const own = shot.background;
       return own
-        ? { foreground: shot.foreground, subjectBox: shot.subjectBox, background: await backdrop(own), composition: own.composition }
+        ? { foreground: shot.foreground, subjectBox: shot.subjectBox, background: await backdrop(own) }
         : { foreground: shot.foreground, subjectBox: shot.subjectBox };
     }),
   );
@@ -135,13 +134,11 @@ export async function renderFinalImage(request: CompositeRequest, deps: Composit
       output,
       window: frame.window,
       background: image,
-      composition: background.composition,
       foreground: firstDrawable,
       subjectBox: firstBox,
       frame: frame.image,
       sponsors: frame.sponsors,
       shadowOpacity: anyFallback ? 0 : template.output.shadowOpacity,
-      windowComposition: frame.config.windowComposition,
       shots:
         frame.windows.length > 1 || requested.length > 1 || anyFallback
           ? fillWindows(frame.windows, shots, request.emptyWindows ?? 'repeat')

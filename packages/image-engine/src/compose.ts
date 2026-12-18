@@ -1,4 +1,4 @@
-import { coverCrop, fitContain, padToAspect, placeSubject, type Composition, type Rect, type Size, type SubjectBox, type SubjectPlacement } from './layout';
+import { coverCrop, fitContain, padToAspect, placeCapture, type Rect, type Size, type SubjectBox, type SubjectPlacement } from './layout';
 
 /** Anything a 2D canvas can draw, with its intrinsic pixel size. */
 export interface Drawable<Source = unknown> extends Size {
@@ -52,7 +52,6 @@ export interface CompositeShot {
   subjectBox?: SubjectBox;
   /** This window's own backdrop; defaults to the input's. */
   background?: Drawable;
-  composition?: Composition;
 }
 
 export interface CompositeInput {
@@ -60,7 +59,6 @@ export interface CompositeInput {
   /** Transparent area of the frame, in canvas pixels. */
   window: Rect;
   background: Drawable;
-  composition: Composition;
   foreground: Drawable;
   subjectBox: SubjectBox;
   frame: Drawable;
@@ -69,8 +67,6 @@ export interface CompositeInput {
   shadowOpacity?: number;
   /** Photo strips: every window with its own shot. Replaces window/foreground/subjectBox when given. */
   shots?: CompositeShot[];
-  /** Places each visitor relative to its window rather than the background photograph. */
-  windowComposition?: Composition;
 }
 
 export interface CompositeReport {
@@ -169,14 +165,9 @@ function drawShot(ctx: Context2D, input: CompositeInput, shot: CompositeShot, la
     ctx.restore();
     return null;
   }
-  // With a window composition the visitor is placed against the window itself.
-  const placement = placeSubject({
-    foreground,
-    subjectBox: shot.subjectBox,
-    background: input.windowComposition ? { width: window.width, height: window.height } : background,
-    window,
-    composition: input.windowComposition ?? shot.composition ?? input.composition,
-  });
+  // WYSIWYG: the capture fills the window exactly as framed in preview —
+  // same coverCrop mapping, no auto-centre, no auto-scale (see placeCapture).
+  const placement = placeCapture(foreground, shot.subjectBox, window);
 
   ctx.save();
   ctx.beginPath();

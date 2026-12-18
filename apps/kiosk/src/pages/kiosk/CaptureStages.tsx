@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { coverCrop } from '@accurova/image-engine';
 import {
   CameraManager,
   CameraPreview,
@@ -6,6 +7,7 @@ import {
   StreamCaptureProvider,
   evaluateQuality,
   frontFramesMirrored,
+  previewCanvasFlip,
   selectProvider,
   stillSmallerThanStream,
   toCameraError,
@@ -27,7 +29,12 @@ const UPLOADABLE = new Set(['image/jpeg', 'image/png']);
 
 export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (locale: string) => void }) {
   const { template, t, session, send, assetUrl } = ctx;
-  const [showHistory, setShowHistory] = useState(false);
+  // Staff deep link: ?calibrate=1 opens Recent photos straight onto the
+  // print-calibration sheet (M4), so size checks need no guest flow.
+  const [autoCalibrate] = useState(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('calibrate'),
+  );
+  const [showHistory, setShowHistory] = useState(autoCalibrate);
   const closeHistory = useCallback(() => setShowHistory(false), []);
   // Fetch the background-removal model while the visitor is still on the welcome screen.
   useEffect(() => {
@@ -100,7 +107,7 @@ export function WelcomeStage({ ctx, onLocale }: { ctx: KioskContext; onLocale: (
           {APP_VERSION_LABEL}
         </p>
       </div>
-      {showHistory && <HistoryPanel ctx={ctx} onClose={closeHistory} />}
+      {showHistory && <HistoryPanel ctx={ctx} onClose={closeHistory} autoCalibrate={autoCalibrate} />}
     </Screen>
   );
 }
@@ -221,6 +228,26 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
   const [count, setCount] = useState(0);
   const facing = template.capture.facingMode;
 
+  // WYSIWYG guide for the plain-camera fallback (live cut-out preview not
+  // running): the rectangle of the camera frame that will fill this
+  // shot's window, from the same coverCrop the final compose applies.
+  // The crop is centred, so the rectangle is correct under the mirrored
+  // preview too.
+  const slot = frame.windows[Math.min(session.shots.length, frame.windows.length - 1)]!;
+  const cropGuide =
+    frameSize && box
+      ? (() => {
+          const crop = coverCrop(frameSize, { width: slot.width, height: slot.height });
+          const scale = box.width / frameSize.width;
+          return {
+            left: crop.x * scale,
+            top: crop.y * scale,
+            width: crop.width * scale,
+            height: crop.height * scale,
+          };
+        })()
+      : null;
+
   // Live preview: the visitor already cut out and standing on the chosen backdrop.
   // Falls back to the plain camera picture if the model cannot run here.
   useEffect(() => {
@@ -231,13 +258,13 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
     const image = new Image();
     image.onload = () => (backdrop = image);
     image.src = assetUrl(chosen.image);
-    // The window this shot goes into, and the same placement rules as the final photo.
+    // The window this shot goes into. WYSIWYG: the preview maps the
+    // capture into it with the final compose's own crop maths.
     const slot = frame.windows[Math.min(session.shots.length, frame.windows.length - 1)]!;
-    const layout = {
-      aspect: slot.width / slot.height,
-      composition: frame.config.windowComposition ?? chosen.composition,
-      relativeToWindow: Boolean(frame.config.windowComposition),
-    };
+    const layout = { aspect: slot.width / slot.height };
+    // Mirror the preview exactly once: iOS canvas pixels arrive mirrored
+    // already, so the flip is platform-corrected (previewCanvasFlip).
+    const flip = previewCanvasFlip(facing);
     const work = liveWork();
     const loop = async () => {
       while (!stopped) {
@@ -245,7 +272,7 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
         const target = liveRef.current;
         if (!video || !target) break;
         try {
-          const drawn = await drawLivePreview(video, target, backdrop, work, performance.now(), facing === 'user', layout);
+          const drawn = await drawLivePreview(video, target, backdrop, work, performance.now(), flip, layout);
           if (drawn && !stopped) setLive(true);
         } catch {
           setLive(false);
@@ -377,7 +404,15 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
             mirrored={facing === 'user'}
             className="absolute inset-0 h-full w-full object-contain"
           />
-          {phase !== 'error' && hasFrame && !live && <PositioningGuide />}
+          {phase !== 'error' && hasFrame && !live && cropGuide && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute rounded-sm border-[3px] border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
+              style={cropGuide}
+            >
+              <PositioningGuide />
+            </div>
+          )}
         </div>
       </div>
       {/* Live preview: exactly this shot's frame window, edge to edge, over the camera picture. */}

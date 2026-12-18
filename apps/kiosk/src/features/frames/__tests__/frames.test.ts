@@ -293,10 +293,13 @@ describe('renderFinalImage', () => {
     expect(input).toMatchObject({
       output,
       window: loaded.window,
-      composition: background.composition,
       subjectBox: [1, 2, 3, 4],
       shadowOpacity: 0.28,
     });
+    // WYSIWYG (v0.1.19): template composition/windowComposition must not
+    // reach the compositor — placement derives from capture geometry only.
+    expect(input).not.toHaveProperty('composition');
+    expect(input).not.toHaveProperty('windowComposition');
     expect(input.background.source).toBe(`/t/${background.image}`);
     expect(input.frame.source).toBe('FRAME');
     expect(input.sponsors).toHaveLength(2);

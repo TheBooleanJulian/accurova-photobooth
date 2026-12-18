@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   composeFinal,
   coverCrop,
+  coverCropNormalized,
   denormalize,
   drawComposite,
   fitContain,
   outputSize,
   padToAspect,
   parseAspectRatio,
-  placeSubject,
+  placeCapture,
   type CanvasLike,
   type CompositeInput,
   type Context2D,
@@ -58,55 +59,100 @@ describe('coverCrop / fitContain', () => {
   });
 });
 
-describe('placeSubject', () => {
-  const window = { x: 44, y: 220, width: 992, height: 1430 };
-  // Background with the same aspect as the window: no cropping, k = 0.5.
-  const background = { width: 1984, height: 2860 };
-  const base = {
-    foreground: { width: 3000, height: 4000 },
-    subjectBox: [1000, 500, 2000, 3500] as const,
-    background,
-    window,
-    composition: { subjectAnchorX: 0.5, subjectAnchorY: 0.9, subjectScale: 0.7 },
-  };
+describe('placeCapture (WYSIWYG)', () => {
+  // The standard frame's square window, and a 4:3 landscape capture.
+  const window = { x: 76, y: 435, width: 927, height: 927 };
+  const foreground = { width: 4000, height: 3000 };
 
-  it('puts the feet on the anchor and sizes the person from the background', () => {
-    const p = placeSubject(base);
+  it('maps the whole capture through the window cover crop, nothing else', () => {
+    const p = placeCapture(foreground, [600, 300, 1400, 2700], window);
+    const crop = coverCrop(foreground, window);
+    const scale = window.width / crop.width;
+    expect(p.scale).toBeCloseTo(scale);
     expect(p.clamped).toBe(false);
-    expect(p.anchor).toEqual({ x: 44 + 496, y: 220 + 1287 });
-    expect(p.subject.height).toBeCloseTo(0.7 * 1430);
-    expect(p.subject.y + p.subject.height).toBeCloseTo(p.anchor.y);
-    expect(p.subject.x + p.subject.width / 2).toBeCloseTo(p.anchor.x);
-    // The whole foreground image is drawn so that the box lands on `subject`.
-    expect(p.rect.x + 1000 * p.scale).toBeCloseTo(p.subject.x);
-    expect(p.rect.y + 500 * p.scale).toBeCloseTo(p.subject.y);
-    expect(p.rect.width).toBeCloseTo(3000 * p.scale);
+    // The foreground is drawn so the crop region lands exactly on the window.
+    expect(p.rect.x + crop.x * scale).toBeCloseTo(window.x);
+    expect(p.rect.y + crop.y * scale).toBeCloseTo(window.y);
+    expect(p.rect.width).toBeCloseTo(foreground.width * scale);
+    // The subject box is mapped through the same transform.
+    expect(p.subject.x).toBeCloseTo(window.x + (600 - crop.x) * scale);
+    expect(p.subject.height).toBeCloseTo(2400 * scale);
+    expect(p.anchor).toEqual({ x: p.subject.x + p.subject.width / 2, y: p.subject.y + p.subject.height });
   });
 
-  it('follows the background through its cover crop', () => {
-    // A landscape background: only its central strip is visible in the window.
-    const wide = { width: 4000, height: 2860 };
-    const p = placeSubject({ ...base, background: wide, composition: { ...base.composition, subjectAnchorX: 0.6 } });
-    const crop = coverCrop(wide, window);
-    const k = window.width / crop.width;
-    expect(p.anchor.x).toBeCloseTo(window.x + (0.6 * 4000 - crop.x) * k);
-    expect(p.subject.height).toBeCloseTo(0.7 * 2860 * k);
+  it('does not re-centre: a guest framed left stays left', () => {
+    const p = placeCapture(foreground, [600, 300, 1400, 2700], window);
+    const centreFraction = (p.subject.x + p.subject.width / 2 - window.x) / window.width;
+    // The old anchor placement forced this to 0.5.
+    expect(centreFraction).toBeLessThan(0.3);
+    const right = placeCapture(foreground, [2600, 300, 3400, 2700], window);
+    expect((right.subject.x + right.subject.width / 2 - window.x) / window.width).toBeGreaterThan(0.7);
   });
 
-  it('shrinks a subject that would be wider than the window', () => {
-    const p = placeSubject({ ...base, subjectBox: [0, 500, 3000, 3500] });
-    expect(p.clamped).toBe(true);
-    expect(p.subject.width).toBeCloseTo(0.92 * window.width);
+  it('does not auto-scale: subject size follows the capture, not a template height', () => {
+    const tall = placeCapture(foreground, [1600, 100, 2400, 2900], window);
+    const short = placeCapture(foreground, [1600, 1500, 2400, 2900], window);
+    // Same feet, half the captured height → half the placed height.
+    // (Auto-scaling forced both to the same fraction of the window.)
+    expect(short.subject.height).toBeCloseTo(tall.subject.height / 2);
+    expect(short.subject.y + short.subject.height).toBeCloseTo(tall.subject.y + tall.subject.height);
   });
 
-  it('keeps headroom above the head', () => {
-    const p = placeSubject({ ...base, composition: { subjectAnchorX: 0.5, subjectAnchorY: 0.9, subjectScale: 1.4 } });
-    expect(p.clamped).toBe(true);
-    expect(p.subject.y).toBeCloseTo(window.y + 0.03 * window.height);
+  it('never clamps: a subject wider than the window is clipped, not shrunk', () => {
+    const p = placeCapture(foreground, [0, 0, 4000, 3000], window);
+    expect(p.clamped).toBe(false);
+    expect(p.subject.width).toBeGreaterThan(window.width);
+    expect(p.subject.x).toBeLessThan(window.x);
+  });
+
+  it('preview and final agree: identical normalised placement at any resolution', () => {
+    // Final: full-resolution capture. Preview: the same frame at video size,
+    // subject box scaled by the same factor.
+    const box = [600, 300, 1400, 2700] as const;
+    const k = 512 / 4000;
+    const previewBox = [box[0] * k, box[1] * k, box[2] * k, box[3] * k] as const;
+    const final = placeCapture(foreground, box, window);
+    const previewWindow = { x: 0, y: 0, width: 550, height: 550 };
+    const preview = placeCapture({ width: 512, height: 384 }, previewBox, previewWindow);
+    const norm = (p: typeof final, w: typeof window) => ({
+      x: (p.subject.x - w.x) / w.width,
+      y: (p.subject.y - w.y) / w.height,
+      width: p.subject.width / w.width,
+      height: p.subject.height / w.height,
+    });
+    const a = norm(final, window);
+    const b = norm(preview, previewWindow);
+    expect(b.x).toBeCloseTo(a.x, 6);
+    expect(b.y).toBeCloseTo(a.y, 6);
+    expect(b.width).toBeCloseTo(a.width, 6);
+    expect(b.height).toBeCloseTo(a.height, 6);
   });
 
   it('rejects an empty subject box', () => {
-    expect(() => placeSubject({ ...base, subjectBox: [10, 10, 10, 50] })).toThrow(/empty/);
+    expect(() => placeCapture(foreground, [10, 10, 10, 50], window)).toThrow(/empty/);
+  });
+});
+
+describe('coverCropNormalized (shared preview/final crop)', () => {
+  it('gives the same fractions for the same window aspect at any pixel size', () => {
+    const background = { width: 2400, height: 1600 };
+    const final = coverCropNormalized(background, { width: 927, height: 927 });
+    const preview = coverCropNormalized(background, { width: 550, height: 550 });
+    expect(preview).toEqual(final);
+    // And it is exactly coverCrop expressed as fractions.
+    const crop = coverCrop(background, { width: 927, height: 927 });
+    expect(final.x).toBeCloseTo(crop.x / background.width);
+    expect(final.width).toBeCloseTo(crop.width / background.width);
+  });
+
+  it('matches the crop placeCapture applies to the subject', () => {
+    const foreground = { width: 4032, height: 3024 };
+    const window = { x: 76, y: 435, width: 927, height: 927 };
+    const p = placeCapture(foreground, [1000, 200, 2000, 2800], window);
+    const cropN = coverCropNormalized(foreground, window);
+    // The crop's left edge in the capture lands on the window's left edge.
+    expect(p.rect.x + cropN.x * foreground.width * p.scale).toBeCloseTo(window.x);
+    expect(p.rect.y + cropN.y * foreground.height * p.scale).toBeCloseTo(window.y);
   });
 });
 
@@ -142,7 +188,6 @@ const input = (over: Partial<CompositeInput> = {}): CompositeInput => ({
   output: { width: 1080, height: 1920 },
   window: { x: 44, y: 220, width: 992, height: 1430 },
   background: { source: 'BG', width: 1080, height: 1920 },
-  composition: { subjectAnchorX: 0.5, subjectAnchorY: 0.88, subjectScale: 0.72 },
   foreground: { source: 'FG', width: 1500, height: 2000 },
   subjectBox: [500, 200, 1000, 1900],
   frame: { source: 'FRAME', width: 1080, height: 1920 },
@@ -225,6 +270,37 @@ describe('drawComposite', () => {
     expect(y).toBeGreaterThanOrEqual(1690 + 120 * 0.06);
     expect(x + w).toBeLessThanOrEqual(90 + 340 * 0.95);
     expect(y + h).toBeLessThanOrEqual(1690 + 120 * 0.94);
+  });
+
+  it('draws the background with the shared window crop and the visitor by capture geometry', () => {
+    const { ctx, calls } = recordingContext();
+    const inp = input();
+    drawComposite(ctx, inp);
+    // Background: source rect is exactly coverCrop(background, window) —
+    // the same crop the live preview computes for this window.
+    const crop = coverCrop(inp.background, inp.window);
+    expect(calls.find(([name, source]) => name === 'drawImage' && source === 'BG')).toEqual([
+      'drawImage',
+      'BG',
+      crop.x,
+      crop.y,
+      crop.width,
+      crop.height,
+      inp.window.x,
+      inp.window.y,
+      inp.window.width,
+      inp.window.height,
+    ]);
+    // Visitor: drawn at the placeCapture rect (capture framing preserved).
+    const placement = placeCapture(inp.foreground, inp.subjectBox, inp.window);
+    expect(calls.find(([name, source]) => name === 'drawImage' && source === 'FG')).toEqual([
+      'drawImage',
+      'FG',
+      placement.rect.x,
+      placement.rect.y,
+      placement.rect.width,
+      placement.rect.height,
+    ]);
   });
 
   it('reports when the visitor is enlarged beyond the captured pixels', () => {
