@@ -10,14 +10,14 @@ describe('printSheetLayout', () => {
     expect(cutLines).toEqual([591]);
     expect(slots).toHaveLength(2);
     for (const slot of slots) {
-      // Aspect ratio kept, inside the 2 mm (24 px) safe margin.
-      expect(slot.width / slot.height).toBeCloseTo(1 / 3, 5);
+      // Aspect ratio kept (within a pixel of rounding), inside the 2 mm (24 px) safe margin.
+      expect(slot.width / slot.height).toBeCloseTo(1 / 3, 3);
       expect(slot.y).toBeGreaterThanOrEqual(24);
       expect(slot.y + slot.height).toBeLessThanOrEqual(sheet.height - 24 + 0.001);
     }
-    // Each strip stays on its own half.
-    expect(slots[0]!.x + slots[0]!.width).toBeLessThanOrEqual(cutLines[0]!);
-    expect(slots[1]!.x).toBeGreaterThanOrEqual(cutLines[0]!);
+    // The strips share the cut line exactly: no spacer between them.
+    expect(slots[0]!.x + slots[0]!.width).toBe(cutLines[0]!);
+    expect(slots[1]!.x).toBe(cutLines[0]!);
   });
 
   it('centres a single copy and needs at least one', () => {
@@ -44,7 +44,7 @@ describe('printSheetLayout 4mm safe zone (SELPHY overscan)', () => {
     expect(slot.width / slot.height).toBeCloseTo(1467 / 2172, 5);
   });
 
-  it('keeps both strips 4mm inside the sheet and clear of the cut line', () => {
+  it('keeps both strips inside the safe zone, edge to edge with top/bottom bleed', () => {
     const { sheet, slots, cutLines } = printSheetLayout({ width: 724, height: 2172 }, selphy4);
     for (const slot of slots) {
       expect(slot.x).toBeGreaterThanOrEqual(marginPx);
@@ -52,7 +52,16 @@ describe('printSheetLayout 4mm safe zone (SELPHY overscan)', () => {
       expect(slot.x + slot.width).toBeLessThanOrEqual(sheet.width - marginPx + 0.001);
       expect(slot.y + slot.height).toBeLessThanOrEqual(sheet.height - marginPx + 0.001);
     }
-    expect(slots[0]!.x + slots[0]!.width).toBeLessThanOrEqual(cutLines[0]! - marginPx + 1);
-    expect(slots[1]!.x).toBeGreaterThanOrEqual(cutLines[0]! + marginPx - 1);
+    // No spacer: the strips meet at the cut line, and the pair is centred
+    // so top and bottom safe bleed are equal.
+    expect(slots[0]!.x + slots[0]!.width).toBe(cutLines[0]!);
+    expect(slots[1]!.x).toBe(cutLines[0]!);
+    const topBleed = slots[0]!.y;
+    const bottomBleed = sheet.height - (slots[0]!.y + slots[0]!.height);
+    expect(Math.abs(topBleed - bottomBleed)).toBeLessThanOrEqual(1);
+    expect(topBleed).toBeGreaterThanOrEqual(marginPx);
+    // The pair fills the usable width: each strip prints 46mm wide.
+    const stripMm = (slots[0]!.width / sheet.width) * 100;
+    expect(stripMm).toBeCloseTo(46, 0);
   });
 });

@@ -23,11 +23,11 @@ export async function buildPrintSheet(photo: Blob, spec: PrintSheetSpec): Promis
   for (const slot of layout.slots) ctx.drawImage(bitmap, slot.x, slot.y, slot.width, slot.height);
   bitmap.close();
 
-  // Cut guides: short ticks at the top and bottom edges only, so a slightly
-  // off-centre cut never leaves a visible line on the strip itself.
+  // Cut guides: short ticks at the top and bottom edges only, reaching the
+  // strips' edge so the cut line is unambiguous, without inking the strips.
   ctx.strokeStyle = '#9a9a9a';
   ctx.lineWidth = Math.max(1, Math.round(spec.dpi / 150));
-  const tick = Math.round((spec.safeMarginMm / 25.4) * spec.dpi);
+  const tick = layout.slots[0]?.y ?? Math.round((spec.safeMarginMm / 25.4) * spec.dpi);
   for (const x of layout.cutLines) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
