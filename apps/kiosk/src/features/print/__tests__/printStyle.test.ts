@@ -3,36 +3,48 @@ import { buildPrintStyleText, PRINT_PAGE_CLASS } from '../printSheet';
 
 const PAPER = { widthMm: 100, heightMm: 148 };
 
-describe('buildPrintStyleText', () => {
+describe('buildPrintStyleText (v3, width-driven)', () => {
   const css = buildPrintStyleText(PAPER);
 
-  it('sizes the page wrapper to the print page box, never fixed millimetres', () => {
-    // iOS AirPrint lays out against the printer's printable area, which is
-    // smaller than the full 148mm Postcard: a body or image sized at (or
-    // near) 148mm spills its bottom edge onto a second page (field report
-    // 18 Dec 2026: "Page 1 of 2" with the sponsor row on page 2).
-    expect(css).toContain(`.${PRINT_PAGE_CLASS} { height: 100vh;`);
-    expect(css).not.toMatch(/html, body \{[^}]*height:/);
+  it('uses no viewport units anywhere in print CSS', () => {
+    // v2's 100vh wrapper fragmented into 3 pages on real iOS: vh units in
+    // iOS Safari print layout resolve against the screen viewport, not the
+    // print page box (field report 18 Dec 2026: sliver / body / blank).
+    expect(css).not.toMatch(/\d(vh|vw|dvh|dvw|svh|svw|lvh|lvw)\b/);
+  });
+
+  it('sizes the sheet image by width only, height auto', () => {
+    // The sheet's intrinsic aspect is exactly the paper's 100:148, so a
+    // width-driven image is printableWidth × 1.48 tall and fits the
+    // printable height; the 0.5% guard absorbs rounding/asymmetric margins.
+    expect(css).toMatch(/img \{[^}]*display: block; width: 99\.5%; height: auto;/);
+    expect(css).not.toMatch(/img \{[^}]*object-fit/);
     expect(css).not.toMatch(/img \{[^}]*\d+mm/);
   });
 
-  it('constrains the sheet image to the page box with object-fit contain', () => {
-    expect(css).toMatch(/img \{[^}]*width: 100%; height: 100%; object-fit: contain;/);
-  });
-
-  it('makes pagination spill impossible: hidden overflow, no internal breaks', () => {
-    expect(css).toContain('overflow: hidden');
+  it('gives the page wrapper no height of its own', () => {
+    expect(css).not.toMatch(new RegExp(`\\.${PRINT_PAGE_CLASS} \\{[^}]*height:`));
     expect(css).toContain('break-inside: avoid');
     expect(css).toContain('page-break-inside: avoid');
   });
 
-  it('breaks after each page wrapper except the last', () => {
-    expect(css).toContain('break-after: page');
-    expect(css).toMatch(new RegExp(`\\.${PRINT_PAGE_CLASS}:last-child \\{ break-after: auto;`));
+  it('breaks after each sheet except the last — never after the final sheet', () => {
+    expect(css).toMatch(new RegExp(`\\.${PRINT_PAGE_CLASS}:not\\(:last-child\\) \\{ break-after: page;`));
+    expect(css).not.toMatch(new RegExp(`\\.${PRINT_PAGE_CLASS} \\{[^}]*break-after`));
   });
 
-  it('keeps zero page margins and hides all non-print chrome', () => {
-    expect(css).toContain('@page { size: 100mm 148mm; margin: 0; }');
+  it('removes all app DOM from print flow and resets root heights', () => {
     expect(css).toContain('body > *:not(#photobooth-print-root) { display: none !important; }');
+    // index.css sets html, body, #root { height: 100% } for the screen
+    // layout; print must not inherit a fixed root height.
+    expect(css).toMatch(/html, body \{[^}]*height: auto !important;/);
+    expect(css).toMatch(/#photobooth-print-root \{[^}]*position: absolute; top: 0; left: 0; width: 100%;/);
+  });
+
+  it('keeps zero page margins, exact colour, and no stray inline height', () => {
+    expect(css).toContain('@page { size: 100mm 148mm; margin: 0; }');
+    expect(css).toContain('-webkit-print-color-adjust: exact');
+    expect(css).toContain('print-color-adjust: exact');
+    expect(css).toMatch(/#photobooth-print-root \{[^}]*font-size: 0; line-height: 0;/);
   });
 });
