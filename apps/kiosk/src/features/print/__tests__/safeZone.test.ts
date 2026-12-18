@@ -132,7 +132,7 @@ describe('template print safe zone', () => {
   it('prints every standard-frame sponsor logo at least 5mm tall', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-standard-frame')!;
     for (const slot of frame.sponsorSlots) {
-      const mm = printedLogoMm(slot.box, { width: 1080, height: 1920 }, { width: 1467, height: 2172 }, 1, LOGO_ASPECTS[slot.id]!, slot.chip ?? true);
+      const mm = printedLogoMm(slot.box, { width: 1080, height: 1920 }, { width: 1467, height: 2172 }, 1, LOGO_ASPECTS[slot.id]!, (slot as { chip?: boolean }).chip ?? true);
       expect(mm, `${slot.id} prints ${mm.toFixed(1)}mm tall`).toBeGreaterThanOrEqual(MIN_LOGO_MM.standard);
     }
   });
@@ -140,7 +140,7 @@ describe('template print safe zone', () => {
   it('prints every strip sponsor logo at least 2.6mm tall', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-strip-frame')!;
     for (const slot of frame.sponsorSlots.filter((s) => s.id.startsWith('sponsor-'))) {
-      const mm = printedLogoMm(slot.box, { width: 724, height: 2172 }, { width: 724, height: 2172 }, 2, LOGO_ASPECTS[slot.id]!, slot.chip ?? true);
+      const mm = printedLogoMm(slot.box, { width: 724, height: 2172 }, { width: 724, height: 2172 }, 2, LOGO_ASPECTS[slot.id]!, (slot as { chip?: boolean }).chip ?? true);
       expect(mm, `${slot.id} prints ${mm.toFixed(1)}mm tall`).toBeGreaterThanOrEqual(MIN_LOGO_MM.strip);
     }
   });
