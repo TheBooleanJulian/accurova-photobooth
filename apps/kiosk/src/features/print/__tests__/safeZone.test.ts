@@ -91,16 +91,18 @@ describe('template print safe zone', () => {
     expect(standardSvg).toContain('PERANAKAN HERITAGE TOUR');
   });
 
-  // Sponsor legibility: every logo must print at least 6mm tall on 4R, on its
-  // cream chip, in both frames. Logo aspects are the shipped assets' pixels.
+  // Sponsor legibility: Julian's 18 Dec direction is a single 1x5 row of
+  // smaller logos so the frame artwork stays visible; that supersedes the
+  // earlier 6mm house rule. Floors below keep marks recognisable at 4R.
+  // Logo aspects are the shipped assets' pixels.
   const LOGO_ASPECTS: Record<string, number> = {
-    'sponsor-accurova': 760 / 531,
+    'sponsor-accurova': 1061 / 261,
     'sponsor-royal-wings-travel': 640 / 247,
     'sponsor-soflle': 400 / 400,
     'sponsor-8hours-sg': 640 / 253,
     'sponsor-im18-trading': 480 / 310,
   };
-  const MIN_LOGO_MM = 6;
+  const MIN_LOGO_MM = { standard: 5, strip: 2.6 };
 
   /** Printed logo height in mm: chip interior, contain-fitted, through the sheet layout. */
   function printedLogoMm(
@@ -125,28 +127,27 @@ describe('template print safe zone', () => {
     return logoSheetPx * (template.print.paper.heightMm / sheet.height);
   }
 
-  it('prints every standard-frame sponsor logo at least 6mm tall', () => {
+  it('prints every standard-frame sponsor logo at least 5mm tall', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-standard-frame')!;
     for (const slot of frame.sponsorSlots) {
       const mm = printedLogoMm(slot.box, { width: 1080, height: 1920 }, { width: 1467, height: 2172 }, 1, LOGO_ASPECTS[slot.id]!);
-      expect(mm, `${slot.id} prints ${mm.toFixed(1)}mm tall`).toBeGreaterThanOrEqual(MIN_LOGO_MM);
+      expect(mm, `${slot.id} prints ${mm.toFixed(1)}mm tall`).toBeGreaterThanOrEqual(MIN_LOGO_MM.standard);
     }
   });
 
-  it('prints every strip sponsor logo at least 6mm tall', () => {
+  it('prints every strip sponsor logo at least 2.6mm tall', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-strip-frame')!;
     for (const slot of frame.sponsorSlots.filter((s) => s.id.startsWith('sponsor-'))) {
       const mm = printedLogoMm(slot.box, { width: 724, height: 2172 }, { width: 724, height: 2172 }, 2, LOGO_ASPECTS[slot.id]!);
-      expect(mm, `${slot.id} prints ${mm.toFixed(1)}mm tall`).toBeGreaterThanOrEqual(MIN_LOGO_MM);
+      expect(mm, `${slot.id} prints ${mm.toFixed(1)}mm tall`).toBeGreaterThanOrEqual(MIN_LOGO_MM.strip);
     }
   });
 
-  it('lays standard sponsors out inside one compact sponsor block: 3 over 2', () => {
+  it('lays standard sponsors out in one 1x5 row inside a slim sponsor band', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-standard-frame')!;
-    // The compact sponsor block (88% wide, two rows) the compositor draws
-    // behind the union of the chipped slots, leaving frame art visible
-    // around it.
-    const box = { x: 0.06, y: 0.81, width: 0.88, height: 0.11 };
+    // One slim band (92% wide, one row) the compositor draws behind the
+    // union of the chipped slots, leaving frame art visible above and below.
+    const box = { x: 0.04, y: 0.855, width: 0.9201, height: 0.062 };
     for (const slot of frame.sponsorSlots) {
       expect(slot.box.x).toBeGreaterThanOrEqual(box.x - 0.001);
       expect(slot.box.y).toBeGreaterThanOrEqual(box.y - 0.001);
@@ -165,26 +166,30 @@ describe('template print safe zone', () => {
     expect(union.y).toBeCloseTo(box.y, 3);
     expect(union.right).toBeCloseTo(box.x + box.width, 3);
     expect(union.bottom).toBeCloseTo(box.y + box.height, 3);
-    // Two rows: three logos over two, one shared row height.
-    expect(new Set(frame.sponsorSlots.map((s) => s.box.y)).size).toBe(2);
+    // One row of five, left to right, one shared row height.
+    expect(new Set(frame.sponsorSlots.map((s) => s.box.y)).size).toBe(1);
     expect(new Set(frame.sponsorSlots.map((s) => s.box.height)).size).toBe(1);
-    const topRow = frame.sponsorSlots.filter((s) => s.box.y === 0.81);
-    const bottomRow = frame.sponsorSlots.filter((s) => s.box.y !== 0.81);
-    expect(topRow).toHaveLength(3);
-    expect(bottomRow).toHaveLength(2);
+    const ordered = [...frame.sponsorSlots].sort((a, b) => a.box.x - b.box.x).map((s) => s.id);
+    expect(ordered).toEqual([
+      'sponsor-accurova',
+      'sponsor-royal-wings-travel',
+      'sponsor-soflle',
+      'sponsor-8hours-sg',
+      'sponsor-im18-trading',
+    ]);
   });
 
-  it('lays strip sponsors out in the same compact 3-over-2 block', () => {
+  it('lays strip sponsors out in the same 1x5 row', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-strip-frame')!;
     const sponsors = frame.sponsorSlots.filter((s) => s.id.startsWith('sponsor-'));
     expect(sponsors).toHaveLength(5);
-    expect(new Set(sponsors.map((s) => s.box.y)).size).toBe(2);
+    expect(new Set(sponsors.map((s) => s.box.y)).size).toBe(1);
     expect(new Set(sponsors.map((s) => s.box.height)).size).toBe(1);
-    // The block stays clear of the strip's side artwork.
+    // The slim band stays clear of the strip's side artwork and bottom cartouche.
     for (const slot of sponsors) {
-      expect(slot.box.x).toBeGreaterThanOrEqual(0.06 - 0.001);
-      expect(slot.box.x + slot.box.width).toBeLessThanOrEqual(0.94 + 0.001);
-      expect(slot.box.y + slot.box.height).toBeLessThanOrEqual(0.928 + 0.001);
+      expect(slot.box.x).toBeGreaterThanOrEqual(0.04 - 0.001);
+      expect(slot.box.x + slot.box.width).toBeLessThanOrEqual(0.961 + 0.001);
+      expect(slot.box.y + slot.box.height).toBeLessThanOrEqual(0.91 + 0.001);
     }
   });
 
