@@ -2,6 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveBackground, selectableBackgrounds } from '../../features/backgrounds/BackgroundLibrary';
 import { renderFinalImage } from '../../features/compositing/Compositor';
 import { deliveryLink, deliveryQrSvg } from '../../features/delivery/qr';
+import {
+  RESULT_DRAIN_INTERVAL_MS,
+  RESULT_FAST_DRAIN_MS,
+  deliveryCardState,
+} from '../../features/delivery/deliveryState';
 import { deliveryQueue } from '../../features/delivery/uploadQueue';
 import { useDeliveryStatus } from '../../features/delivery/useUploadQueue';
 import { PipelineError, runPipeline, type PipelineStep } from '../../features/processing/pipeline';
@@ -214,7 +219,11 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
   // so the QR cannot arrive until the booth reconnects. Lead with Print and
   // Share then, and say so plainly instead of implying the link is moments away.
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
-  const [pendingLong, setPendingLong] = useState(false);
+  // How long this screen has waited for the token. The card stays neutral
+  // ("Preparing your download link…") for the first minute of retries; only
+  // sustained failure (or the browser going offline) earns the
+  // no-connection card. See delivery/deliveryState.
+  const [pendingMs, setPendingMs] = useState(0);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     window.addEventListener('online', update);
@@ -226,8 +235,9 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
   }, []);
   useEffect(() => {
     if (token) return;
-    const timer = setTimeout(() => setPendingLong(true), 6000);
-    return () => clearTimeout(timer);
+    const startedAt = Date.now();
+    const tick = setInterval(() => setPendingMs(Date.now() - startedAt), 1000);
+    return () => clearInterval(tick);
   }, [token]);
   const savedForRef = useRef<string | null>(null);
   const [qr, setQr] = useState('');
@@ -237,10 +247,22 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
 
   useEffect(() => playSuccess(), []);
 
-  // Try to deliver right away; the queue also drains on reconnect and on a timer.
+  // Deliver now, and keep retrying on a fast cadence while this screen is
+  // open: the guest is standing here, so this photo's upload ignores the
+  // queue's backoff for the first minute. After that the queue's own
+  // timer/backoff takes over and Recent photos carries the link.
   useEffect(() => {
-    void deliveryQueue.drain(api).catch(() => undefined);
-  }, []);
+    if (token) return;
+    const drain = () =>
+      void deliveryQueue.drain(api, { ignoreBackoffFor: session.localDeliveryId }).catch(() => undefined);
+    drain();
+    const interval = setInterval(drain, RESULT_DRAIN_INTERVAL_MS);
+    const stop = setTimeout(() => clearInterval(interval), RESULT_FAST_DRAIN_MS);
+    return () => {
+      clearInterval(interval);
+      clearTimeout(stop);
+    };
+  }, [token, session.localDeliveryId]);
 
   // The token landed: swap the placeholder for the real QR code.
   useEffect(() => {
@@ -301,7 +323,8 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
   // delivered copy is only a fallback for sessions composed before that.
   const imageUrl = localUrl ?? (token ? api.downloadUrl(token) : null);
   const uploadFailed = !token && queued?.status === 'failed';
-  const offlineMode = !token && !uploadFailed && (!online || pendingLong);
+  const cardState = deliveryCardState({ uploadFailed, online, pendingMs });
+  const offlineMode = !token && cardState === 'offline';
 
   return (
     // Scrollable as a backstop: on short portrait viewports the photo row

@@ -89,11 +89,24 @@ export function buildPdfFromJpeg(
   return out;
 }
 
-/** Wraps a sheet JPEG blob in an exact-size PDF blob, one page per sheet. */
-export async function buildSheetPdf(sheet: Blob, paper: PaperMm, pages = 1): Promise<Blob> {
-  const bitmap = await createImageBitmap(sheet);
-  const size = { width: bitmap.width, height: bitmap.height };
-  bitmap.close();
+/**
+ * Wraps a sheet JPEG blob in an exact-size PDF blob, one page per sheet.
+ * Pass `size` when the caller already knows the sheet's pixel dimensions
+ * (the print-sheet builder does): decoding the sheet again just to measure
+ * it costs memory the result screen may not have.
+ */
+export async function buildSheetPdf(
+  sheet: Blob,
+  paper: PaperMm,
+  pages = 1,
+  size?: { width: number; height: number },
+): Promise<Blob> {
+  let imageSize = size;
+  if (!imageSize) {
+    const bitmap = await createImageBitmap(sheet);
+    imageSize = { width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+  }
   const jpeg = new Uint8Array(await sheet.arrayBuffer());
-  return new Blob([buildPdfFromJpeg(jpeg, size, paper, pages) as BlobPart], { type: 'application/pdf' });
+  return new Blob([buildPdfFromJpeg(jpeg, imageSize, paper, pages) as BlobPart], { type: 'application/pdf' });
 }

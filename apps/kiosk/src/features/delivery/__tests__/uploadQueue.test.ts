@@ -76,6 +76,30 @@ describe('delivery queue', () => {
     expect(second.pending).toBe(0);
   });
 
+  it('attempts the on-screen photo immediately when backoff is ignored for it', async () => {
+    const { queue, api } = setup();
+    api.uploadResult = vi
+      .fn<QueueApi['uploadResult']>()
+      .mockRejectedValueOnce(new ApiError('network', 'offline'))
+      .mockResolvedValue(delivery);
+    const record = await queue.enqueue({ templateId: 'lrdt', serverSessionId: 's1', blob });
+    await queue.drain(api);
+    expect(api.uploadResult).toHaveBeenCalledTimes(1);
+
+    // Backoff has not elapsed, but the result screen is waiting on this one.
+    const result = await queue.drain(api, { ignoreBackoffFor: record.id });
+    expect(api.uploadResult).toHaveBeenCalledTimes(2);
+    expect(result.delivered).toHaveLength(1);
+
+    // Other records still respect their backoff.
+    const other = await queue.enqueue({ templateId: 'lrdt', serverSessionId: 's1', blob });
+    api.uploadResult = vi.fn<QueueApi['uploadResult']>().mockRejectedValue(new ApiError('network', 'offline'));
+    await queue.drain(api, { ignoreBackoffFor: 'someone-else' });
+    expect((await queue.get(other.id))?.attempts).toBe(1);
+    await queue.drain(api, { ignoreBackoffFor: 'someone-else' });
+    expect((await queue.get(other.id))?.attempts).toBe(1);
+  });
+
   it('starts a fresh server session when the stored one has expired', async () => {
     const { queue, api } = setup();
     api.uploadResult = vi

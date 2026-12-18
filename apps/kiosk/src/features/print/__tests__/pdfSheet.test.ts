@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { buildPdfFromJpeg, mmToPoints } from '../pdfSheet';
+import { describe, expect, it, vi } from 'vitest';
+import { buildPdfFromJpeg, buildSheetPdf, mmToPoints } from '../pdfSheet';
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9]);
 const POSTCARD = { widthMm: 100, heightMm: 148 };
@@ -49,6 +49,33 @@ describe('buildPdfFromJpeg (exact-size print PDF)', () => {
       const id = Number(match[1]);
       const offsetLine = text.slice(startxref).split('\n')[2 + id]!;
       expect(Number(offsetLine.slice(0, 10))).toBe(match.index);
+    }
+  });
+});
+
+describe('buildSheetPdf', () => {
+  it('uses caller-provided dimensions without decoding the sheet again', async () => {
+    const decode = vi.fn(async () => {
+      throw new Error('must not decode');
+    });
+    vi.stubGlobal('createImageBitmap', decode);
+    try {
+      // jsdom's Blob has no arrayBuffer(); buildSheetPdf only needs that one method.
+      const sheet = { arrayBuffer: async () => JPEG.buffer } as unknown as Blob;
+      const pdf = await buildSheetPdf(sheet, POSTCARD, 1, { width: 1181, height: 1748 });
+      expect(decode).not.toHaveBeenCalled();
+      expect(pdf.type).toBe('application/pdf');
+      const bytes = await new Promise<Uint8Array>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(pdf);
+      });
+      const text = asText(bytes);
+      expect(text).toContain('/Width 1181');
+      expect(text).toContain('/Height 1748');
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

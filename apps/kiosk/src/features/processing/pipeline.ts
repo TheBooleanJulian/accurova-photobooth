@@ -6,6 +6,7 @@ import type { CompositeRequest } from '../compositing/Compositor';
 import { makeDeliveryCopy } from '../delivery/deliveryCopy';
 import type { LoadedFrame } from '../frames/FrameEngine';
 import type { SessionError } from '../session/sessionMachine';
+import { makeUploadCopy } from './uploadCopy';
 
 export type PipelineStep = 'session' | 'upload' | 'segment' | 'compose' | 'deliver';
 
@@ -25,7 +26,7 @@ export interface PipelineInput {
   template: TemplateConfig;
   background: BackgroundConfig;
   frame: LoadedFrame;
-  /** The original capture, sent to the server untouched. */
+  /** The original capture; a downscaled copy is what crosses the network. */
   capture: Blob;
   /** Every shot of a photo strip, in window order (on-device processing only). */
   captures?: Blob[];
@@ -66,6 +67,11 @@ export interface PipelineDeps {
   /** Decodes the RGBA foreground into something a canvas can draw. */
   decodeForeground: (image: Blob) => Promise<Drawable<CanvasImageSource>>;
   render: (request: CompositeRequest) => Promise<ComposeResult>;
+  /**
+   * Downscales the capture before the server upload (see uploadCopy).
+   * Defaults to makeUploadCopy; tests inject identity or a stub.
+   */
+  makeUploadCopy?: (capture: Blob) => Promise<Blob>;
   /** Attempts per network step before giving up (default 3). */
   attempts?: number;
   sleep?: (ms: number) => Promise<void>;
@@ -305,7 +311,11 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
     }
     const id: string = created;
     enter('upload');
-    await retrying(() => deps.api.uploadCapture(id, input.capture));
+    // Upload a downscaled copy: the full-resolution capture is what stalls
+    // on a shaky hotspot, and segmentation returns the foreground at
+    // upload resolution either way (see uploadCopy).
+    const upload = await (deps.makeUploadCopy ?? makeUploadCopy)(input.capture);
+    await retrying(() => deps.api.uploadCapture(id, upload));
     enter('segment');
     try {
       const started = await retrying(() => deps.api.startProcessing(id));

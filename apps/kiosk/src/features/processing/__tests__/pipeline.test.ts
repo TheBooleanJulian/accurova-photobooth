@@ -59,10 +59,19 @@ describe('runPipeline (simulated services)', () => {
     );
     expect(steps).toEqual(['session', 'upload', 'segment', 'compose', 'deliver']);
     expect(ids).toEqual(['s1', 'j1']);
-    expect(api.uploadCapture).toHaveBeenCalledWith('s1', capture); // the original, untouched
+    expect(api.uploadCapture).toHaveBeenCalledWith('s1', capture); // no decoder in tests: the original crosses
     expect(deps.render).toHaveBeenCalledWith(expect.objectContaining({ template, background, frame, subjectBox: job.subjectBox }));
     expect(api.uploadResult).toHaveBeenCalledWith('s1', finalBlob);
     expect(result).toMatchObject({ sessionId: 's1', delivery, job });
+  });
+
+  it('uploads the downscaled copy, not the full-resolution capture', async () => {
+    const { api, deps } = setup();
+    const uploadCopy = new Blob(['smaller'], { type: 'image/jpeg' });
+    deps.makeUploadCopy = vi.fn(async () => uploadCopy);
+    await runPipeline(input, deps);
+    expect(deps.makeUploadCopy).toHaveBeenCalledWith(capture);
+    expect(api.uploadCapture).toHaveBeenCalledWith('s1', uploadCopy);
   });
 
   it('reuses a session from before a reload', async () => {
