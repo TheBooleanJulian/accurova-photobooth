@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 531" width="760" height="531" role="img" aria-label="Accurova — Accuracy. Innovation.">
+  <!-- Stacked Accurova lockup for the compact sponsor block: camera mark over
+       the wordmark, recreated from the horizontal placeholder asset. -->
+  <g fill="#141414">
+    <!-- Camera mark -->
+    <g transform="translate(274 6)">
+      <rect x="72" y="0" width="68" height="34" rx="8"/>
+      <rect x="0" y="26" width="212" height="168" rx="26"/>
+      <circle cx="106" cy="110" r="58" fill="#FFFFFF"/>
+      <circle cx="106" cy="110" r="40"/>
+      <circle cx="106" cy="110" r="17" fill="#FFFFFF"/>
+      <circle cx="178" cy="52" r="9" fill="#FFFFFF"/>
+    </g>
+    <text x="380" y="362" text-anchor="middle" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="96" font-weight="600" letter-spacing="14">ACCUROVA</text>
+    <text x="380" y="430" text-anchor="middle" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="37" font-weight="500" letter-spacing="9">ACCURACY. INNOVATION.</text>
+  </g>
+</svg>

@@ -276,11 +276,23 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
             : undefined,
       });
     };
+    // Canvas trouble on a memory-tight tablet is often transient (a decode
+    // or encode that failed under pressure succeeds a moment later), so each
+    // render gets one retry before the raw-photo fallback takes over.
+    const renderRetried = async (shots: ShotCut[]): Promise<ComposeResult> => {
+      try {
+        return await render(shots);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'aborted') throw error;
+        await sleep(300);
+        return render(shots);
+      }
+    };
     try {
-      return { final: await render(cuts), fallbackRef };
+      return { final: await renderRetried(cuts), fallbackRef };
     } catch (error) {
       if (cuts.every((s) => 'rawPhoto' in s)) throw error;
-      return { final: await render(await rawShots()), fallbackRef: fallbackRef ?? 'COMPOSE_FAILED' };
+      return { final: await renderRetried(await rawShots()), fallbackRef: fallbackRef ?? 'COMPOSE_FAILED' };
     }
   };
 

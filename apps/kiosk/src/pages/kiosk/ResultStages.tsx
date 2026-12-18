@@ -5,6 +5,7 @@ import { deliveryLink, deliveryQrSvg } from '../../features/delivery/qr';
 import { deliveryQueue } from '../../features/delivery/uploadQueue';
 import { useDeliveryStatus } from '../../features/delivery/useUploadQueue';
 import { PipelineError, runPipeline, type PipelineStep } from '../../features/processing/pipeline';
+import type { SessionError } from '../../features/session/sessionMachine';
 import { ON_DEVICE, cutout } from '../../features/segmentation/onDevice';
 import { ApiError, api } from '../../services/api';
 import { playSuccess } from '../../features/sound/sfx';
@@ -136,10 +137,16 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || (error instanceof ApiError && error.code === 'aborted')) return;
+        // Duck-typed as well as instanceof: a PipelineError from a second
+        // module instance must still surface its ref, not UNEXPECTED.
+        const shaped = error as { sessionError?: SessionError } | null;
         const sessionError =
           error instanceof PipelineError
             ? error.sessionError
-            : ({ code: 'processing', retryable: true, retake: false, ref: 'UNEXPECTED' } as const);
+            : shaped?.sessionError
+              ? shaped.sessionError
+              : ({ code: 'processing', retryable: true, retake: false, ref: 'UNEXPECTED' } as const);
+        if (sessionError.ref === 'UNEXPECTED') console.error('photobooth pipeline failed unexpectedly', error);
         send({ type: 'FAILED', error: sessionError });
       });
     return () => controller.abort();
