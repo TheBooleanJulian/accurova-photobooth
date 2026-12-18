@@ -60,6 +60,32 @@ export async function buildPrintSheetWithSize(
 
 const STYLE_ID = 'photobooth-print-style';
 const ROOT_ID = 'photobooth-print-root';
+export const PRINT_PAGE_CLASS = 'photobooth-print-page';
+
+/**
+ * The print stylesheet. Sizing is deliberately page-box-relative, never
+ * fixed millimetres: iOS AirPrint lays the page out against the printer's
+ * printable area, which is smaller than the Postcard's full 148mm, so a
+ * body or image sized at (or near) 148mm spills its bottom edge onto a
+ * second page. A 100vh page wrapper equals the page box in print layout
+ * whatever margins the engine applies, the image fills it with
+ * object-fit: contain (the sheet's built-in 4mm safe margins absorb the
+ * tiny uniform shrink, and strip cut adjacency is scale-invariant), and
+ * overflow: hidden plus break-inside: avoid make a spill impossible.
+ */
+export function buildPrintStyleText(paper: { widthMm: number; heightMm: number }): string {
+  return `
+    #${ROOT_ID} { display: none; }
+    @media print {
+      @page { size: ${paper.widthMm}mm ${paper.heightMm}mm; margin: 0; }
+      html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+      body > *:not(#${ROOT_ID}) { display: none !important; }
+      #${ROOT_ID} { display: block !important; }
+      #${ROOT_ID} .${PRINT_PAGE_CLASS} { height: 100vh; overflow: hidden; break-inside: avoid; page-break-inside: avoid; break-after: page; page-break-after: always; }
+      #${ROOT_ID} .${PRINT_PAGE_CLASS}:last-child { break-after: auto; page-break-after: auto; }
+      #${ROOT_ID} img { display: block; width: 100%; height: 100%; object-fit: contain; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }`;
+}
 
 function ensurePrintStyle(paper: { widthMm: number; heightMm: number }): void {
   let style = document.getElementById(STYLE_ID);
@@ -68,16 +94,7 @@ function ensurePrintStyle(paper: { widthMm: number; heightMm: number }): void {
     style.id = STYLE_ID;
     document.head.appendChild(style);
   }
-  style.textContent = `
-    #${ROOT_ID} { display: none; }
-    @media print {
-      @page { size: ${paper.widthMm}mm ${paper.heightMm}mm; margin: 0; }
-      html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; height: ${paper.heightMm}mm; overflow: hidden; }
-      body > *:not(#${ROOT_ID}) { display: none !important; }
-      #${ROOT_ID} { display: block !important; }
-      #${ROOT_ID} img { display: block; width: ${paper.widthMm}mm; height: calc(${paper.heightMm}mm - 0.5mm); object-fit: contain; -webkit-print-color-adjust: exact; print-color-adjust: exact; break-after: page; page-break-after: always; }
-      #${ROOT_ID} img:last-child { break-after: auto; page-break-after: auto; }
-    }`;
+  style.textContent = buildPrintStyleText(paper);
 }
 
 /** A print sheet mounted and decoded, ready to print from inside a tap handler. */
@@ -105,9 +122,12 @@ export async function preparePrint(
   root.id = ROOT_ID;
   const url = URL.createObjectURL(sheet);
   const pages = Array.from({ length: Math.max(1, Math.min(20, Math.round(sheets))) }, () => {
+    const page = document.createElement('div');
+    page.className = PRINT_PAGE_CLASS;
     const img = document.createElement('img');
     img.src = url;
-    root.appendChild(img);
+    page.appendChild(img);
+    root.appendChild(page);
     return img;
   });
   document.body.appendChild(root);
