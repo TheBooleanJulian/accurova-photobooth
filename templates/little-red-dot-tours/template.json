@@ -158,15 +158,15 @@
     {
       "id": "lrdt-standard-frame",
       "name": "Little Red Dot Tours classic (1 photo)",
-      "version": "1.5.0",
+      "version": "1.5.1",
       "asset": "frames/lrdt-standard-frame.svg",
       "format": "svg",
       "targetAspectRatio": "9:16",
       "photoWindow": {
-        "x": 0.0407,
-        "y": 0.3594,
-        "width": 0.9185,
-        "height": 0.3052
+        "x": 0.0708,
+        "y": 0.2266,
+        "width": 0.8583,
+        "height": 0.4828
       },
       "windowComposition": {
         "subjectAnchorX": 0.5,
@@ -186,7 +186,7 @@
           "enabled": true,
           "box": {
             "x": 0.24,
-            "y": 0.2396,
+            "y": 0.1198,
             "width": 0.52,
             "height": 0.0781
           }
@@ -198,9 +198,9 @@
           "enabled": true,
           "box": {
             "x": 0.29,
-            "y": 0.3229,
+            "y": 0.201,
             "width": 0.42,
-            "height": 0.025
+            "height": 0.0229
           }
         },
         {
