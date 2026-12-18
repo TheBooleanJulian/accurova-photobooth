@@ -87,10 +87,10 @@ describe('template print safe zone', () => {
     // (3.4mm in canvas terms, inside the safe zone once the 9:16 card is
     // padded to 100:148), and the window stays clear of the bands.
     expect(standardSvg).toContain('viewBox="0 0 1080 1920"');
-    expect(standardSvg).toContain('<rect x="44" y="690" width="992" height="586"');
+    expect(standardSvg).toContain('<rect x="76" y="435" width="927" height="927"');
     expect(standardSvg).toContain('data:image/jpeg;base64,');
     const frame = template.frames.find((f) => f.id === 'lrdt-standard-frame')!;
-    expect((frame as { photoWindow?: unknown }).photoWindow).toEqual({ x: 0.0407, y: 0.3594, width: 0.9185, height: 0.3052 });
+    expect((frame as { photoWindow?: unknown }).photoWindow).toEqual({ x: 0.0708, y: 0.2266, width: 0.8583, height: 0.4828 });
   });
 
   // Sponsor legibility: Julian's 18 Dec direction is a single 1x5 row of

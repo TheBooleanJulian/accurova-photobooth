@@ -175,7 +175,7 @@ function engine(over: Partial<ConstructorParameters<typeof FrameEngine>[1]> = {}
 describe('FrameEngine (simulated assets)', () => {
   it('loads the frame, its pixel window and its sponsor slots', async () => {
     const loaded = await engine().load(frame, output);
-    expect(loaded.window).toEqual({ x: 44, y: 690, width: 992, height: 586 });
+    expect(loaded.window).toEqual({ x: 76, y: 435, width: 927, height: 927 });
     expect(loaded.sponsors.map((s) => [s.id, s.align, s.box.x])).toEqual([
       ['sponsor-primary', 'left', 90],
       ['sponsor-secondary', 'right', 650],
