@@ -63,27 +63,34 @@ const ROOT_ID = 'photobooth-print-root';
 export const PRINT_PAGE_CLASS = 'photobooth-print-page';
 
 /**
- * The print stylesheet. Sizing is deliberately page-box-relative, never
- * fixed millimetres: iOS AirPrint lays the page out against the printer's
- * printable area, which is smaller than the Postcard's full 148mm, so a
- * body or image sized at (or near) 148mm spills its bottom edge onto a
- * second page. A 100vh page wrapper equals the page box in print layout
- * whatever margins the engine applies, the image fills it with
- * object-fit: contain (the sheet's built-in 4mm safe margins absorb the
- * tiny uniform shrink, and strip cut adjacency is scale-invariant), and
- * overflow: hidden plus break-inside: avoid make a spill impossible.
+ * The print stylesheet (v3, width-driven). Field history on real iOS:
+ * v1 sized content at ~148mm fixed height — iOS lays out against the
+ * printer's printable area (smaller than the full Postcard), so the
+ * sponsor row spilled to page 2. v2 used a 100vh wrapper — vh units in
+ * iOS Safari print layout resolve against the screen viewport, not the
+ * print page box, so the wrapper fragmented into 3 pages (top sliver,
+ * body, blank). v3 removes every viewport unit and fixed height: the
+ * sheet image's intrinsic aspect is exactly the paper's 100:148, so
+ * sizing it by width alone (height: auto) makes its height
+ * printableWidth × 1.48, which fits the printable height for any uniform
+ * margin (margins raise the printable aspect above 1.48). A 0.5% width
+ * guard absorbs sub-pixel rounding and slightly asymmetric margins; the
+ * sheet's built-in 4mm safe margins absorb the shrink and strip
+ * centre-cut adjacency is scale-invariant. The print root is absolutely
+ * positioned at the page origin so no app-root height can add pages, and
+ * every other body child is display:none.
  */
 export function buildPrintStyleText(paper: { widthMm: number; heightMm: number }): string {
   return `
     #${ROOT_ID} { display: none; }
     @media print {
       @page { size: ${paper.widthMm}mm ${paper.heightMm}mm; margin: 0; }
-      html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+      html, body { margin: 0 !important; padding: 0 !important; height: auto !important; background: #fff !important; }
       body > *:not(#${ROOT_ID}) { display: none !important; }
-      #${ROOT_ID} { display: block !important; }
-      #${ROOT_ID} .${PRINT_PAGE_CLASS} { height: 100vh; overflow: hidden; break-inside: avoid; page-break-inside: avoid; break-after: page; page-break-after: always; }
-      #${ROOT_ID} .${PRINT_PAGE_CLASS}:last-child { break-after: auto; page-break-after: auto; }
-      #${ROOT_ID} img { display: block; width: 100%; height: 100%; object-fit: contain; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      #${ROOT_ID} { display: block !important; position: absolute; top: 0; left: 0; width: 100%; margin: 0; padding: 0; font-size: 0; line-height: 0; }
+      #${ROOT_ID} .${PRINT_PAGE_CLASS} { margin: 0; padding: 0; break-inside: avoid; page-break-inside: avoid; }
+      #${ROOT_ID} .${PRINT_PAGE_CLASS}:not(:last-child) { break-after: page; page-break-after: always; }
+      #${ROOT_ID} img { display: block; width: 99.5%; height: auto; margin: 0 auto; padding: 0; border: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }`;
 }
 
