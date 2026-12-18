@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { frameOutputSize } from '../../features/compositing/Compositor';
 import { deliveryLink, deliveryQrSvg } from '../../features/delivery/qr';
 import { deliveryQueue } from '../../features/delivery/uploadQueue';
+import { buildCalibrationSheet } from '../../features/print/calibrationSheet';
+import { buildSheetPdf } from '../../features/print/pdfSheet';
+import { preparePrint, type PreparedPrint } from '../../features/print/printSheet';
+import { printCopiesForFrame, printSettings } from '../../features/print/usePrint';
 import { loadHistory, removeHistory } from '../../features/history/history';
 import { mergeRecentEntries, thumbnailSource, type RecentEntry } from '../../features/history/recentEntries';
 import { resolveRecentPhoto } from '../../features/history/recentPhoto';
@@ -38,8 +43,17 @@ function PlaceholderArt() {
  * placeholder. Tap one for its QR, a reprint, or to share it; staff can
  * remove entries that can no longer be resolved.
  */
-export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () => void }) {
-  const { template, t } = ctx;
+export function HistoryPanel({
+  ctx,
+  onClose,
+  autoCalibrate = false,
+}: {
+  ctx: KioskContext;
+  onClose: () => void;
+  /** Staff deep link (?calibrate=1): open straight onto the calibration sheet. */
+  autoCalibrate?: boolean;
+}) {
+  const { template, t, frames } = ctx;
   const [entries, setEntries] = useState<RecentEntry[]>([]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [qr, setQr] = useState('');
@@ -54,6 +68,53 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
   const [retrying, setRetrying] = useState<string | null>(null);
   const thumbAttempts = useRef<Record<string, number>>({});
   const thumbUrlIds = useRef<Set<string>>(new Set());
+
+  // Staff calibration (M4): build the ruler sheet once, print it through
+  // the same one-tap path as real sheets, measure, retune PRINT_SCALE.
+  const [calibration, setCalibration] = useState<{
+    prepared: PreparedPrint;
+    pdfUrl: string;
+  } | null>(null);
+  const [calibrationState, setCalibrationState] = useState<'idle' | 'preparing' | 'failed'>('idle');
+  const calibrationAvailable = printSettings(template, template.defaultFrameId) !== null;
+  const openCalibration = useCallback(async () => {
+    const settings = printSettings(template, template.defaultFrameId);
+    if (!settings) return;
+    setCalibrationState('preparing');
+    try {
+      const frame = frames.find((f) => f.config.id === template.defaultFrameId) ?? frames[0]!;
+      const built = await buildCalibrationSheet(
+        {
+          widthMm: settings.paper.widthMm,
+          heightMm: settings.paper.heightMm,
+          dpi: settings.dpi,
+          copies: printCopiesForFrame(template, frame.config.id),
+          safeMarginMm: settings.safeMarginMm,
+        },
+        frameOutputSize(template, frame.config),
+      );
+      const prepared = await preparePrint(built.blob, settings.paper, 1);
+      const pdf = await buildSheetPdf(built.blob, settings.paper, 1, { width: built.width, height: built.height });
+      setCalibration({ prepared, pdfUrl: URL.createObjectURL(pdf) });
+      setCalibrationState('idle');
+    } catch {
+      setCalibrationState('failed');
+    }
+  }, [template, frames]);
+  const closeCalibration = useCallback(() => {
+    setCalibration((current) => {
+      current?.prepared.dispose();
+      if (current) URL.revokeObjectURL(current.pdfUrl);
+      return null;
+    });
+    setCalibrationState('idle');
+  }, []);
+  useEffect(() => {
+    if (autoCalibrate) void openCalibration();
+    // Once, on mount: the deep link asks for the sheet, not a subscription.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => () => closeCalibration(), [closeCalibration]);
 
   useEffect(() => {
     const timer = setTimeout(onClose, IDLE_CLOSE_MS);
@@ -89,6 +150,12 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
     setEntries(merged);
     setLocalUrls((previous) => {
       const map: Record<string, string> = {};
+      // Vault thumbnails survive reload cycles: rebuilding the map from
+      // queue records alone would drop them (thumbUrlIds then blocks the
+      // re-add), leaving vault-only entries with placeholder thumbnails.
+      for (const meta of vaultMetas) {
+        if (previous[meta.id]) map[meta.id] = previous[meta.id]!;
+      }
       for (const record of records) {
         if (record.templateId !== template.id) continue;
         const url = previous[record.id] ?? URL.createObjectURL(record.blob);
@@ -308,42 +375,61 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
   };
 
   const selectedThumb = selected ? thumbnailSource(selected, localUrls, (token) => api.downloadUrl(token), broken) : null;
+  // The selected view shows the full photo once loaded, not the 400px thumb.
+  const selectedUrl = useMemo(() => (selectedBlob ? URL.createObjectURL(selectedBlob) : null), [selectedBlob]);
+  useEffect(
+    () => () => {
+      if (selectedUrl) URL.revokeObjectURL(selectedUrl);
+    },
+    [selectedUrl],
+  );
+  const selectedImageUrl = selectedUrl ?? (selectedThumb && selectedThumb.kind !== 'placeholder' ? selectedThumb.url : null);
 
   return (
+    // iPad mini portrait (M3): header and bottom bar are shrink-0, the
+    // middle (grid or selected photo) flexes and scrolls only as a
+    // backstop, so Close and the primary actions never leave the screen.
     <div
-      className="fixed inset-0 z-50 flex flex-col gap-6 overflow-y-auto bg-[var(--k-bg)] px-8 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]"
+      className="fixed inset-0 z-50 flex flex-col gap-4 bg-[var(--k-bg)] px-8 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]"
       onPointerDown={() => setTouched((n) => n + 1)}
     >
-      <Title>{t('history.title')}</Title>
+      <Title className="text-3xl sm:text-4xl">{t('history.title')}</Title>
 
       {selected ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center gap-10">
-          {selectedThumb?.kind === 'placeholder' ? (
-            <div className="flex max-h-full min-h-64 w-[40%] flex-col items-center justify-center gap-3 rounded-xl bg-[var(--k-surface)] shadow-2xl">
-              <PlaceholderArt />
-              <span className="text-lg opacity-70">{timeLabel(selected.at)}</span>
-            </div>
-          ) : (
-            <img
-              src={selectedThumb?.url}
-              alt=""
-              className="max-h-full min-h-0 max-w-[55%] rounded-xl object-contain shadow-2xl"
-              onError={() => markBroken(selected)}
-            />
-          )}
-          <div className="flex max-w-[38%] min-h-0 flex-col items-center gap-4">
-            {selected.token ? (
-              <>
-                {/* Generated locally by the QR library from the delivery link: trusted markup. */}
-                <div
-                  className="w-full max-w-72 overflow-hidden rounded-2xl bg-[var(--k-surface)] p-3 shadow-lg [&>svg]:h-auto [&>svg]:w-full"
-                  dangerouslySetInnerHTML={{ __html: qr }}
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
+          <div className="flex min-h-0 flex-1 items-stretch justify-center gap-6">
+            <div className="flex min-w-0 flex-1 items-center justify-center">
+              {selectedImageUrl ? (
+                <img
+                  src={selectedImageUrl}
+                  alt=""
+                  className="max-h-full max-w-full rounded-xl object-contain shadow-2xl"
+                  onError={() => markBroken(selected)}
                 />
-                <p className="text-xl">{t('history.scan')}</p>
-              </>
-            ) : (
-              <p className="max-w-72 text-center text-xl leading-snug opacity-85">{t('history.noLink')}</p>
-            )}
+              ) : (
+                <div className="flex min-h-64 w-full max-w-[280px] flex-col items-center justify-center gap-3 rounded-xl bg-[var(--k-surface)] shadow-2xl">
+                  <PlaceholderArt />
+                  <span className="text-lg opacity-70">{timeLabel(selected.at)}</span>
+                </div>
+              )}
+            </div>
+            <div className="flex w-[248px] shrink-0 flex-col items-center justify-center gap-3">
+              {selected.token ? (
+                <>
+                  {/* Generated locally by the QR library from the delivery link: trusted markup. */}
+                  <div
+                    className="w-full overflow-hidden rounded-2xl bg-[var(--k-surface)] p-3 shadow-lg [&>svg]:h-auto [&>svg]:w-full"
+                    dangerouslySetInnerHTML={{ __html: qr }}
+                  />
+                  <p className="text-lg">{t('history.scan')}</p>
+                </>
+              ) : (
+                <p className="text-center text-lg leading-snug opacity-85">{t('history.noLink')}</p>
+              )}
+              {savedLabel(selected) && <p className="text-base opacity-75">{savedLabel(selected)}</p>}
+            </div>
+          </div>
+          <div className="mx-auto flex w-full max-w-[560px] shrink-0 flex-col items-center gap-3">
             {selectedPhoto && (
               <PrintControl
                 template={template}
@@ -357,27 +443,32 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
                 }}
               />
             )}
-            {selected.localId && (
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <KioskButton variant="secondary" disabled={saving} onClick={() => void saveEntry(selected)}>
+            <div className="flex w-full items-stretch justify-center gap-3">
+              {selected.localId && (
+                <KioskButton
+                  variant="secondary"
+                  disabled={saving}
+                  onClick={() => void saveEntry(selected)}
+                  className="min-h-14 min-w-0 flex-1 px-6 text-xl"
+                >
                   {saving ? t('history.saving') : t('history.save')}
                 </KioskButton>
-                {!selected.token && (
-                  <KioskButton
-                    variant="secondary"
-                    disabled={retrying === selected.key}
-                    onClick={() => void retryUpload(selected)}
-                  >
-                    {t('history.retryUpload')}
-                  </KioskButton>
-                )}
-              </div>
-            )}
-            {savedLabel(selected) && <p className="text-base opacity-75">{savedLabel(selected)}</p>}
-            <ShareButton blob={selectedBlob} t={t} />
+              )}
+              {selected.localId && !selected.token && (
+                <KioskButton
+                  variant="secondary"
+                  disabled={retrying === selected.key}
+                  onClick={() => void retryUpload(selected)}
+                  className="min-h-14 min-w-0 flex-1 px-6 text-xl"
+                >
+                  {t('history.retryUpload')}
+                </KioskButton>
+              )}
+              <ShareButton blob={selectedBlob} t={t} />
+            </div>
             <button
               type="button"
-              className="min-h-11 text-base text-[var(--k-primary)] underline underline-offset-4"
+              className="min-h-12 px-4 text-base text-[var(--k-primary)] underline underline-offset-4"
               onClick={() => void removeEntry(selected)}
             >
               {t('history.remove')}
@@ -387,7 +478,7 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
       ) : entries.length === 0 ? (
         <p className="flex flex-1 items-center justify-center text-2xl opacity-70">{t('history.empty')}</p>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-4 content-start gap-4 overflow-y-auto p-1">
+        <div className="grid min-h-0 flex-1 grid-cols-3 content-start gap-4 overflow-y-auto p-1">
           {entries.map((entry) => {
             const thumb = thumbnailSource(entry, localUrls, (token) => api.downloadUrl(token), broken);
             const status = badge(entry);
@@ -420,7 +511,7 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
                 <button
                   type="button"
                   aria-label={t('history.remove')}
-                  className="absolute top-2 right-2 grid size-10 place-items-center rounded-full bg-black/55 text-xl text-white"
+                  className="absolute top-2 right-2 grid size-11 place-items-center rounded-full bg-black/55 text-xl text-white"
                   onClick={() => void removeEntry(entry)}
                 >
                   ×
@@ -431,10 +522,15 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
         </div>
       )}
 
-      <div className="flex shrink-0 justify-center gap-5">
+      <div className="flex shrink-0 flex-wrap justify-center gap-4">
         {!selected && entries.some((e) => e.localId) && (
           <KioskButton variant="secondary" disabled={saving} onClick={() => void saveAll()}>
             {saving ? t('history.saving') : t('history.saveAll')}
+          </KioskButton>
+        )}
+        {!selected && calibrationAvailable && (
+          <KioskButton variant="secondary" disabled={calibrationState === 'preparing'} onClick={() => void openCalibration()}>
+            {calibrationState === 'preparing' ? t('calibration.preparing') : t('history.calibration')}
           </KioskButton>
         )}
         {selected && (
@@ -444,6 +540,32 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
         )}
         <KioskButton onClick={onClose}>{t('history.close')}</KioskButton>
       </div>
+      {calibrationState === 'failed' && (
+        <p role="alert" className="shrink-0 text-center text-lg text-[var(--k-primary)]">
+          {t('calibration.failed')}
+        </p>
+      )}
+
+      {calibration && (
+        <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center gap-5 bg-black/92 px-8 py-8 text-center text-white">
+          <p className="text-3xl font-semibold">{t('calibration.title')}</p>
+          <img src={calibration.prepared.url} alt="" className="max-h-[52vh] rounded-lg bg-white object-contain shadow-2xl" />
+          <p className="max-w-xl text-lg leading-snug opacity-90">{t('calibration.hint')}</p>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <KioskButton onClick={() => calibration.prepared.print()}>{t('calibration.print')}</KioskButton>
+            <a
+              href={calibration.pdfUrl}
+              download="accurova-photobooth-calibration.pdf"
+              className="grid min-h-[4.5rem] min-w-56 place-items-center rounded-full bg-white px-10 text-2xl font-semibold text-black"
+            >
+              {t('calibration.savePdf')}
+            </a>
+            <KioskButton variant="secondary" onClick={closeCalibration}>
+              {t('print.close')}
+            </KioskButton>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

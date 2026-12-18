@@ -20,10 +20,14 @@ const aspectRatio = z.string().regex(/^[1-9]\d*:[1-9]\d*$/, 'must look like "9:1
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a #rrggbb colour');
 
 export const compositionSchema = z.object({
-  /** Where the subject's feet centre sits on the background, normalised. */
+  /**
+   * @deprecated WYSIWYG compose (v0.1.19) places the visitor by capture
+   * geometry only; anchor/scale no longer influence placement. Kept so
+   * existing template files keep validating.
+   */
   subjectAnchorX: unit,
   subjectAnchorY: unit,
-  /** Subject height as a fraction of the background height. */
+  /** Subject height as a fraction of the background height. @deprecated see above. */
   subjectScale: z.number().gt(0).max(1.5),
   horizonY: unit.optional(),
 });
@@ -81,8 +85,9 @@ export const frameSchema = z.object({
    */
   photoWindows: z.array(z.object({ x: unit, y: unit, width: unit, height: unit })).min(1).optional(),
   /**
-   * Places the visitor relative to each window instead of the background
-   * photograph: needed when windows are much wider than the backgrounds.
+   * @deprecated WYSIWYG compose (v0.1.19) ignores windowComposition;
+   * placement derives from capture geometry only. Kept so existing
+   * template files keep validating.
    */
   windowComposition: z
     .object({ subjectAnchorX: unit, subjectAnchorY: unit, subjectScale: z.number().gt(0).max(1.5) })

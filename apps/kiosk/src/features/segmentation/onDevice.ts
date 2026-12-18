@@ -1,4 +1,4 @@
-import { coverCrop, placeSubject, type Composition, type Drawable } from '@accurova/image-engine';
+import { coverCrop, coverCropNormalized, type Drawable } from '@accurova/image-engine';
 import { ApiError } from '../../services/api';
 
 /**
@@ -170,9 +170,6 @@ export function cutout(capture: Blob): Promise<Cutout> {
 export interface LiveLayout {
   /** Width / height of the frame window this shot goes into. */
   aspect: number;
-  composition: Composition;
-  /** True: composition is relative to the window (frame windowComposition); false: to the backdrop photo. */
-  relativeToWindow: boolean;
 }
 
 export interface LiveWork {
@@ -187,10 +184,17 @@ export function liveWork(): LiveWork {
 
 /**
  * Live preview: segments one video frame and draws exactly what this shot's
- * frame window will show: the backdrop cover-cropped to the window, and the
- * visitor scaled and placed by the same rules as the final photo (feet on the
- * window's bottom edge for strip and classic frames). Mirrored like a selfie
- * view when asked. Returns false when it could not draw (model still loading).
+ * frame window will show (WYSIWYG): the backdrop cover-cropped to the
+ * window with the shared coverCrop, and the visitor mapped by the same
+ * normalised capture crop the final compose applies (placeCapture) — no
+ * auto-centring, no auto-scaling. The crop is computed from the VIDEO
+ * frame's geometry and applied as fractions to the mask-sized person
+ * canvas, so preview and final agree at any resolution. `mirror` flips
+ * the video frame before segmentation for a selfie-style view; callers
+ * pass the platform-corrected flip (see previewCanvasFlip) so the
+ * preview is mirrored exactly once. Captured frames never pass through
+ * here and stay un-mirrored. Returns false when it could not draw
+ * (model still loading).
  */
 export async function drawLivePreview(
   video: HTMLVideoElement,
@@ -255,19 +259,14 @@ export async function drawLivePreview(
     ctx.fillRect(0, 0, W, H);
   }
   if (box) {
-    const placement = placeSubject({
-      foreground: { width: mw, height: mh },
-      subjectBox: box,
-      background:
-        layout.relativeToWindow || !backdrop?.naturalWidth
-          ? { width: W, height: H }
-          : { width: backdrop.naturalWidth, height: backdrop.naturalHeight },
-      window: { x: 0, y: 0, width: W, height: H },
-      composition: layout.composition,
-    });
-    const { rect } = placement;
+    // The person canvas is a mask-sized copy of the video frame. Map it
+    // with the video frame's normalised window crop — the identical
+    // fractions placeCapture applies to the full-resolution capture — so
+    // the guest's framing (position and size in the window) matches the
+    // final photo pixel-for-pixel in normalised terms.
+    const crop = coverCropNormalized({ width: vw, height: vh }, { width: W, height: H });
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(work.person, rect.x, rect.y, rect.width, rect.height);
+    ctx.drawImage(work.person, crop.x * mw, crop.y * mh, crop.width * mw, crop.height * mh, 0, 0, W, H);
   }
   return true;
 }

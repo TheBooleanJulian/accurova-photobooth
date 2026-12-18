@@ -110,7 +110,14 @@ export const DEFAULT_STRINGS: LocaleStrings = {
   "result.readyTitle": "Your photo is ready",
   "result.uploadQueued": "Preparing your download link… You can print now — the QR code will appear here in a moment.",
   "result.uploadFailed": "Your photo is saved safely on this booth. Please ask a member of staff for your download link.",
-  "complete.note": "Enjoy your photo. This screen will reset in a moment."
+  "complete.note": "Enjoy your photo. This screen will reset in a moment.",
+  "history.calibration": "Calibration sheet",
+  "calibration.title": "Print calibration",
+  "calibration.hint": "Print this sheet, then measure with a ruler: (1) the 100mm ruler across the top, (2) one strip marker's width. Report both numbers so the print size can be dialled in exactly.",
+  "calibration.print": "Print calibration sheet",
+  "calibration.savePdf": "Save calibration PDF",
+  "calibration.preparing": "Preparing calibration sheet…",
+  "calibration.failed": "The calibration sheet could not be prepared."
 };
 
 export type Translate = (key: string, values?: Record<string, string | number>) => string;

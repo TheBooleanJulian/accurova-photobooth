@@ -75,48 +75,44 @@ export function PrintControl({
       if (ok) setShowSheet(true);
     });
   };
-  // Stacked (stepper row, then Print) so the control fits the narrow
-  // Recent-photos column as well as the full-width result screen.
+  // iPad mini portrait layout (M3): one primary zone (sheet count + the
+  // big Print button) and one clearly separated secondary zone (full-size
+  // PDF, print sheet view). Every target is ≥48px; nothing here needs a
+  // scroll to reach.
+  const secondary =
+    'grid min-h-12 place-items-center rounded-full border-2 border-[var(--k-primary)] px-6 text-base font-semibold text-[var(--k-primary)] transition-transform active:scale-[0.97]';
   return (
-    <div className="flex flex-col items-center gap-3">
-      <div className="flex items-center gap-3">
+    <div className="flex w-full flex-col items-center gap-3">
+      <div className="flex items-center gap-4">
         <button type="button" className={stepper} onClick={() => step(-1)} disabled={sheets <= 1} aria-label="−">
           −
         </button>
-        <span className="min-w-28 text-center text-lg" aria-live="polite">
+        <span className="min-w-32 text-center text-lg font-medium" aria-live="polite">
           {t(sheetsLabelKey(perSheet), { n: sheets, strips: sheets * perSheet })}
         </span>
         <button type="button" className={stepper} onClick={() => step(1)} disabled={sheets >= MAX_SHEETS} aria-label="+">
           +
         </button>
       </div>
-      <KioskButton disabled={printer.preparing} onClick={print}>
+      <KioskButton disabled={printer.preparing} onClick={print} className="w-full max-w-[420px]">
         {printer.preparing ? t('print.preparing') : t('print.button')}
       </KioskButton>
       <p className="max-w-md text-center text-sm leading-snug opacity-70">{t('print.hint')}</p>
-      {printer.pdfUrl && (
-        <>
-          {/* Full-size, header-free route: the exact 100×148mm PDF saved to
-              Files, printed via Share → Print. The one-tap AirPrint above
-              stays the guest path; Safari's print adds header/footer bands
-              and a scale calibration this route avoids entirely. */}
-          <a
-            href={printer.pdfUrl}
-            download="accurova-photobooth-print.pdf"
-            className="grid min-h-12 min-w-56 place-items-center rounded-full border-2 border-[var(--k-primary)] px-8 text-lg font-semibold text-[var(--k-primary)]"
-          >
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        {printer.pdfUrl && (
+          /* Full-size, header-free route: the exact 100×148mm PDF saved to
+             Files, printed via Share → Print. The one-tap AirPrint above
+             stays the guest path; Safari's print adds header/footer bands
+             and a scale calibration this route avoids entirely. */
+          <a href={printer.pdfUrl} download="accurova-photobooth-print.pdf" className={secondary}>
             {t('print.fullSizePdf')}
           </a>
-          <p className="max-w-md text-center text-sm leading-snug opacity-70">{t('print.fullSizeHint')}</p>
-        </>
-      )}
-      <button
-        type="button"
-        className="min-h-11 text-base text-[var(--k-primary)] underline underline-offset-4"
-        onClick={openSheet}
-      >
-        {t('print.openSheet')}
-      </button>
+        )}
+        <button type="button" className={secondary} onClick={openSheet}>
+          {t('print.openSheet')}
+        </button>
+      </div>
+      {printer.pdfUrl && <p className="max-w-md text-center text-sm leading-snug opacity-70">{t('print.fullSizeHint')}</p>}
       {printer.failed && <p className="text-lg opacity-80">{t('print.failed')}</p>}
       {showSheet && (
         <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center gap-5 bg-black/92 px-8 py-8 text-center text-white">

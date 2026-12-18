@@ -25,3 +25,22 @@ export function frontFramesMirrored(hints?: PlatformHints): boolean {
   // with touch points.
   return /iP(hone|ad|od)/.test(userAgent) || (platform === 'MacIntel' && maxTouchPoints > 1);
 }
+
+/**
+ * Should canvas-drawn preview frames be flipped to look mirrored?
+ *
+ * The live preview canvas draws video pixels, which on iOS arrive already
+ * mirrored (frontFramesMirrored) — flipping them again would cancel the
+ * mirror and guests would pose against a true-orientation view (the
+ * field complaint behind this fix). On Android/desktop the pixels are
+ * true orientation, so the flip is what creates the mirror view. Net
+ * effect on every platform: the preview is mirrored exactly once, like
+ * a selfie camera, so guests can pose and match the final photo.
+ *
+ * This governs PREVIEW ONLY. Captures keep their own un-mirror
+ * (StreamCaptureProvider flipHorizontal) so final output always reads
+ * true — text in the finished photo is never reversed.
+ */
+export function previewCanvasFlip(facingMode: 'user' | 'environment', hints?: PlatformHints): boolean {
+  return facingMode === 'user' && !frontFramesMirrored(hints);
+}

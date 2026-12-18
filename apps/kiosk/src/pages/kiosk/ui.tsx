@@ -43,8 +43,8 @@ export function Screen({ children, className = '' }: { children: ReactNode; clas
   );
 }
 
-export function Title({ children }: { children: ReactNode }) {
-  return <h1 className="text-4xl leading-tight font-semibold tracking-tight sm:text-5xl">{children}</h1>;
+export function Title({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <h1 className={`text-4xl leading-tight font-semibold tracking-tight sm:text-5xl ${className}`}>{children}</h1>;
 }
 
 interface ButtonProps {

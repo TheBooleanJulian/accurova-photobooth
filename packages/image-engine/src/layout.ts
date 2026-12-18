@@ -23,6 +23,12 @@ export interface Rect extends Size {
 /** [left, top, right, bottom] in foreground pixels, as reported by the API. */
 export type SubjectBox = readonly [number, number, number, number];
 
+/**
+ * @deprecated WYSIWYG compose (v0.1.19) places the visitor by capture
+ * geometry only — see placeCapture. Templates may still carry composition
+ * values; they no longer influence placement and are kept only so older
+ * template files keep validating.
+ */
 export interface Composition {
   subjectAnchorX: number;
   subjectAnchorY: number;
@@ -61,12 +67,33 @@ export function denormalize(box: Rect, size: Size): Rect {
 /**
  * The centred region of `source` that fills `target` exactly when scaled
  * uniformly (CSS `object-fit: cover`). Returned in source pixels.
+ *
+ * This is THE window crop for the whole booth: the live preview, the
+ * review render and the final compose all derive their background crop
+ * and their subject mapping from this one function, so what the guest
+ * frames is what prints (WYSIWYG). Do not reimplement it elsewhere.
  */
 export function coverCrop(source: Size, target: Size): Rect {
   const scale = Math.max(target.width / source.width, target.height / source.height);
   const width = target.width / scale;
   const height = target.height / scale;
   return { x: (source.width - width) / 2, y: (source.height - height) / 2, width, height };
+}
+
+/**
+ * coverCrop as 0..1 fractions of the source. The live preview works in
+ * mask-sized pixels while the final works in capture pixels; applying the
+ * same normalised crop to both keeps preview and final identical whatever
+ * resolution each side runs at.
+ */
+export function coverCropNormalized(source: Size, target: Size): Rect {
+  const crop = coverCrop(source, target);
+  return {
+    x: crop.x / source.width,
+    y: crop.y / source.height,
+    width: crop.width / source.width,
+    height: crop.height / source.height,
+  };
 }
 
 /** Fits `source` inside `box` without distortion (CSS `object-fit: contain`). */
@@ -79,19 +106,6 @@ export function fitContain(source: Size, box: Rect, align: 'left' | 'center' | '
   return { x, y: box.y + (box.height - height) / 2, width, height };
 }
 
-export interface SubjectPlacementInput {
-  foreground: Size;
-  subjectBox: SubjectBox;
-  background: Size;
-  /** Where the photograph shows through the frame, in canvas pixels. */
-  window: Rect;
-  composition: Composition;
-  /** The subject may not be wider than this share of the window. */
-  maxWidthFraction?: number;
-  /** Minimum clear space above the subject's head, as a share of the window height. */
-  minHeadroomFraction?: number;
-}
-
 export interface SubjectPlacement {
   /** Where to draw the WHOLE foreground image, in canvas pixels. */
   rect: Rect;
@@ -101,62 +115,46 @@ export interface SubjectPlacement {
   scale: number;
   /** Centre of the feet, in canvas pixels. */
   anchor: { x: number; y: number };
-  /** True when the template's requested size had to be reduced to fit. */
+  /** Always false: WYSIWYG placement never clamps or rescales. Kept for report consumers. */
   clamped: boolean;
 }
 
 /**
- * Places the visitor on the background.
+ * WYSIWYG placement: the capture fills the window exactly as framed.
  *
- * The template's composition is expressed against the background photograph
- * (feet at subjectAnchor, height = subjectScale × background height). The
- * background is cover-cropped into the frame's window, so anchor and size are
- * carried through that same crop to land on the right spot of the canvas.
+ * The whole foreground frame is mapped into the window through the same
+ * coverCrop the preview uses — no auto-centring on an anchor, no
+ * rescaling to a template subject height, no width/headroom clamps. A
+ * guest who framed themselves left-of-centre, close, or small in the
+ * preview appears left-of-centre, close, or small in the final photo;
+ * parts of the capture outside the window crop are clipped by the
+ * window, exactly as the preview showed them clipped. The subject box
+ * is only mapped through the same transform (for the contact shadow and
+ * reporting); it never influences the placement.
  */
-export function placeSubject(input: SubjectPlacementInput): SubjectPlacement {
-  const { foreground, subjectBox, background, window, composition } = input;
-  const maxWidth = (input.maxWidthFraction ?? 0.92) * window.width;
-  const headroom = (input.minHeadroomFraction ?? 0.03) * window.height;
-
+export function placeCapture(foreground: Size, subjectBox: SubjectBox, window: Rect): SubjectPlacement {
   const [left, top, right, bottom] = subjectBox;
-  const boxWidth = right - left;
-  const boxHeight = bottom - top;
-  if (!(boxWidth > 0) || !(boxHeight > 0)) throw new Error('The subject box is empty');
+  if (!(right - left > 0) || !(bottom - top > 0)) throw new Error('The subject box is empty');
 
-  const crop = coverCrop(background, window);
-  const k = window.width / crop.width; // canvas pixels per background pixel
-  const anchor = {
-    x: window.x + (composition.subjectAnchorX * background.width - crop.x) * k,
-    y: window.y + (composition.subjectAnchorY * background.height - crop.y) * k,
-  };
-
-  let scale = (composition.subjectScale * background.height * k) / boxHeight;
-  let clamped = false;
-  const limits = [maxWidth / boxWidth, (anchor.y - window.y - headroom) / boxHeight];
-  for (const limit of limits) {
-    if (limit > 0 && scale > limit) {
-      scale = limit;
-      clamped = true;
-    }
-  }
-
+  const crop = coverCrop(foreground, window);
+  const scale = window.width / crop.width; // canvas pixels per foreground pixel
   const subject: Rect = {
-    x: anchor.x - (boxWidth * scale) / 2,
-    y: anchor.y - boxHeight * scale,
-    width: boxWidth * scale,
-    height: boxHeight * scale,
+    x: window.x + (left - crop.x) * scale,
+    y: window.y + (top - crop.y) * scale,
+    width: (right - left) * scale,
+    height: (bottom - top) * scale,
   };
   return {
     rect: {
-      x: subject.x - left * scale,
-      y: subject.y - top * scale,
+      x: window.x - crop.x * scale,
+      y: window.y - crop.y * scale,
       width: foreground.width * scale,
       height: foreground.height * scale,
     },
     subject,
     scale,
-    anchor,
-    clamped,
+    anchor: { x: subject.x + subject.width / 2, y: subject.y + subject.height },
+    clamped: false,
   };
 }
 
