@@ -99,6 +99,8 @@
   "history.noLink": "The download link is still on its way. You can print or share now.",
   "result.uploadQueued": "Preparing your download link… You can print now — the QR code will appear here in a moment.",
   "result.offlineNote": "No connection right now — print or share your photo here. Your download link will appear in Recent photos when the booth reconnects.",
+  "result.offlineQueued": "Your download link will be ready shortly — print or save your photo now, and find the link in Recent photos.",
+  "staff.offlineChip": "Offline — photos will upload later",
   "welcome.tour": "Peranakan Heritage Tour",
   "result.saveSoftCopy": "Save soft copy",
   "result.savedSoftCopy": "Soft copy saved ✓",

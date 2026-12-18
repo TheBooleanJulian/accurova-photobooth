@@ -184,7 +184,10 @@ describe('runPipeline with queued delivery (offline printing)', () => {
       { ...deps, segmentLocally, enqueueDelivery },
     );
     expect(steps).toEqual(['session', 'segment', 'compose', 'deliver']);
-    expect(result).toMatchObject({ sessionId: null, delivery: null, localDeliveryId: 'local-1' });
+    // M2: the offline session runs under a local id (never sent to the
+    // API); the queue still receives no server session.
+    expect(result.sessionId).toMatch(/^local-/);
+    expect(result).toMatchObject({ delivery: null, localDeliveryId: 'local-1' });
     expect(result.final.blob).toBe(finalBlob);
     expect(enqueueDelivery).toHaveBeenCalledWith({
       templateId: 'little-red-dot-tours',

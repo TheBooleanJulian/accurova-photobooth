@@ -71,6 +71,8 @@ export const DEFAULT_STRINGS: LocaleStrings = {
   "history.saving": "Saving…",
   "history.noLink": "The download link is still on its way. You can print or share now.",
   "result.offlineNote": "No connection right now — print or share your photo here. Your download link will appear in Recent photos when the booth reconnects.",
+  "result.offlineQueued": "Your download link will be ready shortly — print or save your photo now, and find the link in Recent photos.",
+  "staff.offlineChip": "Offline — photos will upload later",
   "print.button": "Print",
   "print.preparing": "Preparing print…",
   "print.failed": "Printing didn't work. Please ask a member of staff.",

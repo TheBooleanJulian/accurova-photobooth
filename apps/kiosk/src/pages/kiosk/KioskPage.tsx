@@ -11,6 +11,7 @@ import { unlockSound } from '../../features/sound/sfx';
 import { FrameEngine, FrameError, type LoadedFrame } from '../../features/frames';
 import { createTranslate, type Translate } from '../../features/i18n/strings';
 import { IdleTimer, watchActivity } from '../../features/kiosk/IdleTimer';
+import { applyUpdateIfSafe } from '../../features/kiosk/swUpdate';
 import { WakeLockController } from '../../features/kiosk/WakeLock';
 import { isBusy, type SessionEvent } from '../../features/session/sessionMachine';
 import { createSessionStore, type SessionStore } from '../../features/session/sessionStore';
@@ -18,7 +19,7 @@ import { createAssetCache, templateAssetPaths, type AssetCache } from '../../fea
 import { templateRegistry } from '../../features/templates/registry';
 import { CameraStage, FrameStage, InstructionsStage, ReviewStage, WelcomeStage } from './CaptureStages';
 import { BackgroundStage, CompleteStage, ProcessingStage, ResultStage } from './ResultStages';
-import { themeStyle, type KioskContext } from './ui';
+import { OfflineChip, themeStyle, type KioskContext } from './ui';
 
 interface Booth {
   template: TemplateConfig;
@@ -299,6 +300,19 @@ function Kiosk({ template, frames, store, assets }: Booth) {
   }, [musicOn, musicStage, tabVisible, session.stage]);
   useEffect(() => () => stopBgm(), []);
 
+  // A waiting app update activates only at a guest-safe moment (welcome
+  // or complete screen, or while the page is hidden) — never mid-flow.
+  useEffect(() => {
+    applyUpdateIfSafe(session.stage, document.visibilityState === 'hidden');
+  }, [session.stage]);
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') applyUpdateIfSafe(session.stage, true);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [session.stage]);
+
   const frame = frames.find((f) => f.config.id === session.frameId) ?? frames[0]!;
   const ctx: KioskContext = { template, frame, frames, t, session, store, send, assetUrl };
 
@@ -328,6 +342,9 @@ function Kiosk({ template, frames, store, assets }: Booth) {
       )}
       {session.stage === 'result' && <ResultStage ctx={ctx} finalImage={finalImage} />}
       {session.stage === 'complete' && <CompleteStage ctx={ctx} />}
+      {(session.stage === 'welcome' || session.stage === 'result' || session.stage === 'complete') && (
+        <OfflineChip t={t} />
+      )}
       <NavBar t={t} session={session} send={send} />
       <button
         type="button"

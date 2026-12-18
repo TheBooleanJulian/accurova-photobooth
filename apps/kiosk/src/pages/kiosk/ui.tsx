@@ -1,5 +1,6 @@
 import type { TemplateConfig } from '@accurova/template-engine';
 import type { CSSProperties, ReactNode } from 'react';
+import { useConnectivity } from '../../features/kiosk/connectivity';
 import type { StoreApi } from 'zustand';
 import type { LoadedFrame } from '../../features/frames';
 import type { Translate } from '../../features/i18n/strings';
@@ -100,6 +101,24 @@ export function PositioningGuide() {
 }
 
 /** Calm, continuous indicator for the processing screen. */
+/**
+ * Staff connectivity chip: small and calm, shown only while the booth
+ * cannot reach the server. Guests see reassurance ("photos upload
+ * later"); staff see at a glance that QR links are queueing, not lost.
+ */
+export function OfflineChip({ t }: { t: Translate }) {
+  const connection = useConnectivity();
+  if (connection === 'online') return null;
+  return (
+    <p
+      role="status"
+      className="pointer-events-none fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 z-40 -translate-x-1/2 rounded-full border-2 border-[var(--k-primary)] bg-[var(--k-surface)]/90 px-5 py-2 text-base font-semibold whitespace-nowrap text-[var(--k-primary)]"
+    >
+      {t('staff.offlineChip')}
+    </p>
+  );
+}
+
 export function Spinner() {
   return (
     <div

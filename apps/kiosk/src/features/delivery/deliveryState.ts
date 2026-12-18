@@ -3,10 +3,14 @@
  *
  * On a shaky venue hotspot an upload often lands after a few retries, so
  * the screen stays neutral — "Preparing your download link…" — while
- * delivery is actively retrying. The no-connection card is reserved for
- * genuine offline states: the browser reporting offline, or a full minute
- * of sustained failure. (Before v0.1.15 the card flipped after 6 seconds,
- * alarming guests whose QR arrived moments later.)
+ * delivery is actively retrying. While the booth is offline the card
+ * stays neutral indefinitely (v0.1.20): offline is a normal booth state,
+ * not a failure — the photo prints and saves now, and the QR swaps in
+ * when the queue drains after reconnect. The no-connection card is
+ * reserved for the puzzling case: the browser claims to be online yet
+ * delivery has failed for a full minute. (Before v0.1.15 the card
+ * flipped after 6 seconds, alarming guests whose QR arrived moments
+ * later.)
  */
 
 /** How long delivery may retry before the screen calls it offline. */
@@ -29,6 +33,9 @@ export function deliveryCardState(input: {
   pendingMs: number;
 }): DeliveryCardState {
   if (input.uploadFailed) return 'failed';
-  if (!input.online || input.pendingMs >= DELIVERY_PENDING_MS) return 'offline';
+  // Offline is expected booth weather, not an error: stay neutral and let
+  // the QR swap in on reconnect, however long that takes.
+  if (!input.online) return 'preparing';
+  if (input.pendingMs >= DELIVERY_PENDING_MS) return 'offline';
   return 'preparing';
 }

@@ -1,5 +1,6 @@
 import { get, set } from 'idb-keyval';
 import { ApiError, DELIVERY_TIMEOUT_MS, type PhotoboothApi } from '../../services/api';
+import { serverSessionId } from '../session/localSession';
 import { blobToStored, normalizeStoredBlob, type StoredBlob } from '../storage/blobStore';
 import {
   DELIVERY_MAX_BYTES,
@@ -225,6 +226,9 @@ export function createDeliveryQueue(storage: QueueStorage, options: DeliveryQueu
   };
 
   const deliverOne = async (api: QueueApi, record: QueuedDelivery): Promise<void> => {
+    // A local (offline) session id is not a server session: create the
+    // real one now that the network is back.
+    record.serverSessionId = serverSessionId(record.serverSessionId);
     if (!record.serverSessionId) {
       record.serverSessionId = (await api.createSession(record.templateId, DELIVERY_TIMEOUT_MS)).sessionId;
     }

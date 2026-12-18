@@ -1,10 +1,11 @@
 import type { ComposeResult, Drawable } from '@accurova/image-engine';
 import type { DeliveryResult, JobView } from '@accurova/shared-types';
 import type { BackgroundConfig, TemplateConfig } from '@accurova/template-engine';
-import { ApiError, type PhotoboothApi } from '../../services/api';
+import { ApiError, SESSION_CREATE_TIMEOUT_MS, type PhotoboothApi } from '../../services/api';
 import type { CompositeRequest } from '../compositing/Compositor';
 import { makeDeliveryCopy } from '../delivery/deliveryCopy';
 import type { LoadedFrame } from '../frames/FrameEngine';
+import { isLocalSessionId, newLocalSessionId, serverSessionId } from '../session/localSession';
 import type { SessionError } from '../session/sessionMachine';
 import { makeUploadCopy } from './uploadCopy';
 
@@ -41,7 +42,7 @@ export interface PipelineInput {
 }
 
 export interface PipelineResult {
-  /** Server session, or null when the booth composed offline and the queue will create one. */
+  /** Server session id, or a `local-…` id when the booth composed offline (the queue creates the server session at drain). */
   sessionId: string | null;
   /** The download token, when delivery already completed. Null while queued. */
   delivery: DeliveryResult | null;
@@ -103,6 +104,14 @@ export interface PipelineDeps {
     blob: Blob;
     frameId: string | null;
   }) => Promise<{ id: string }>;
+  /**
+   * Whether the booth may reach the server at all (see kiosk/connectivity).
+   * False means fully offline: no server call is attempted — the session
+   * gets a local id, segmentation/compose run on-device (or raw-photo
+   * fallback on the server-segmentation build), and delivery queues.
+   * Defaults to true.
+   */
+  online?: boolean;
 }
 
 /** On-device segmentation exceeded its budget; the raw-photo fallback takes over. */
@@ -237,15 +246,18 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
    * the upload happens inline, as before.
    */
   const deliverFinal = async (
-    serverSessionId: string | null,
+    sessionId: string | null,
     final: ComposeResult,
   ): Promise<{ delivery: DeliveryResult | null; localDeliveryId: string | null; storageRef: string | null }> => {
     enter('deliver');
+    // A local (offline) session id is never sent to the API: the queue
+    // creates a real server session when it drains.
+    const serverSession = serverSessionId(sessionId);
     if (deps.enqueueDelivery) {
       try {
         const { id } = await deps.enqueueDelivery({
           templateId: input.template.id,
-          serverSessionId,
+          serverSessionId: serverSession,
           blob: final.blob,
           frameId: input.frame.config.id,
         });
@@ -258,8 +270,8 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
         return { delivery: null, localDeliveryId: null, storageRef: failureRef(error, 'deliver') };
       }
     }
-    if (!serverSessionId) {
-      // No session and no queue (network fallback before any session
+    if (!serverSession) {
+      // No server session and no queue (offline compose before any session
       // existed): the photo still shows and prints; the result screen
       // warns the guest to save the soft copy now.
       return { delivery: null, localDeliveryId: null, storageRef: 'NOT_CONFIGURED' };
@@ -267,7 +279,7 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
     // Upload the downscaled delivery copy; the print-resolution blob never
     // needs to cross the venue WiFi (see delivery/deliveryCopy).
     const upload = await makeDeliveryCopy(final.blob);
-    const delivery = await retrying(() => deps.api.uploadResult(serverSessionId, upload));
+    const delivery = await retrying(() => deps.api.uploadResult(serverSession, upload));
     return { delivery, localDeliveryId: null, storageRef: null };
   };
 
@@ -378,14 +390,16 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
   if (deps.segmentLocally) {
     try {
       enter('session');
-      let sessionId: string | null = input.sessionId ?? null;
-      if (!sessionId) {
+      // A server session carried over a reload is reused; a local id (or
+      // none) means this session has no server identity yet.
+      let sessionId: string | null = serverSessionId(input.sessionId);
+      if (!sessionId && deps.online !== false) {
         try {
-          // With a delivery queue the server session is best-effort: one try
-          // now, and the queue creates it later if the booth is offline.
-          // Composing and printing must not wait for the network.
+          // With a delivery queue the server session is best-effort: one
+          // short try now, and the queue creates it later if the booth is
+          // offline. Composing and printing must not wait for the network.
           const created = deps.enqueueDelivery
-            ? await deps.api.createSession(input.template.id)
+            ? await deps.api.createSession(input.template.id, SESSION_CREATE_TIMEOUT_MS)
             : await retrying(() => deps.api.createSession(input.template.id));
           sessionId = created.sessionId;
           input.onSession?.(sessionId);
@@ -393,6 +407,13 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
           if (!deps.enqueueDelivery || (error instanceof ApiError && error.code === 'aborted')) throw error;
           sessionId = null;
         }
+      }
+      if (!sessionId) {
+        // Offline (or the server did not answer): the session runs under a
+        // local id. It is stable across reloads, never sent to the API,
+        // and the delivery queue swaps in a real server session at drain.
+        sessionId = isLocalSessionId(input.sessionId) ? input.sessionId : newLocalSessionId();
+        input.onSession?.(sessionId);
       }
       enter('segment');
       const cuts: ShotCut[] = [];
@@ -434,10 +455,40 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
     }
   }
 
+  // Fully offline on the server-segmentation build: skip the server
+  // entirely (its retries would only burn the guest's patience) and
+  // compose the raw capture on-device under a local session id.
+  if (deps.online === false) {
+    try {
+      const sessionId = serverSessionId(input.sessionId) ??
+        (isLocalSessionId(input.sessionId) ? input.sessionId : newLocalSessionId());
+      if (isLocalSessionId(sessionId)) input.onSession?.(sessionId);
+      enter('compose');
+      const { final, fallbackRef } = await renderShots(await rawShots(), 'NETWORK');
+      const { delivery, localDeliveryId, storageRef } = await deliverFinal(sessionId, final);
+      const job: JobView = {
+        jobId: 'fallback',
+        sessionId,
+        status: 'done',
+        error: null,
+        attempts: 1,
+        provider: 'raw-fallback',
+        width: final.width,
+        height: final.height,
+        subjectBox: [0, 0, final.width, final.height],
+        foregroundUrl: null,
+      };
+      return { sessionId, delivery, localDeliveryId, final, job, fallbackRef, storageRef };
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'aborted') throw error;
+      throw new PipelineError(step, toSessionError(error, step), (error as Error).message ?? 'Processing failed');
+    }
+  }
+
   try {
     let server;
     try {
-      server = await serverSide(input.sessionId ?? null);
+      server = await serverSide(serverSessionId(input.sessionId));
     } catch (error) {
       // A session carried over a reload may have expired on the server: start a new one, once.
       if (input.sessionId && sessionGone(error)) {

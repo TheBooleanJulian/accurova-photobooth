@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../services/api';
+import { connectivity, reportNetworkSuccess } from '../kiosk/connectivity';
 import { deliveryQueue, type QueuedDelivery } from './uploadQueue';
 
 /**
@@ -15,8 +16,13 @@ export function useUploadQueueDrain(onDelivered?: (record: QueuedDelivery) => vo
   useEffect(() => {
     let cancelled = false;
     const drain = async () => {
+      // Fully offline: don't burn retry attempts (or backoff) on uploads
+      // that cannot leave the tablet. The `online` event drains at once
+      // when the network returns.
+      if (connectivity() === 'offline') return;
       try {
         const { delivered } = await deliveryQueue.drain(api);
+        if (delivered.length > 0) reportNetworkSuccess();
         if (!cancelled) delivered.forEach((record) => callback.current?.(record));
       } catch {
         // Storage unavailable: the next drain (or the result screen's poll) retries.

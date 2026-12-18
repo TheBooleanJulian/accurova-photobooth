@@ -99,6 +99,8 @@
   "history.noLink": "下载链接还在发送中，您可以先打印或分享。",
   "result.uploadQueued": "正在准备您的下载链接…您可以先打印——二维码稍后会出现在这里。",
   "result.offlineNote": "目前没有网络——请在这里打印或分享照片。拍照亭重新联网后，下载链接会出现在“最近照片”中。",
+  "result.offlineQueued": "下载链接稍后就会准备好——请先打印或保存照片，链接会出现在“最近照片”中。",
+  "staff.offlineChip": "离线中——照片稍后上传",
   "welcome.tour": "娘惹文化之旅",
   "result.saveSoftCopy": "保存电子照片",
   "result.savedSoftCopy": "电子照片已保存 ✓",
