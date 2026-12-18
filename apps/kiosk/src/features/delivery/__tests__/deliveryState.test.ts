@@ -15,8 +15,10 @@ describe('deliveryCardState', () => {
     expect(deliveryCardState({ uploadFailed: false, online: true, pendingMs: 120_000 })).toBe('offline');
   });
 
-  it('calls it offline immediately when the browser reports offline', () => {
-    expect(deliveryCardState({ uploadFailed: false, online: false, pendingMs: 0 })).toBe('offline');
+  it('stays neutral indefinitely while the booth is offline (M2: offline is not a failure)', () => {
+    expect(deliveryCardState({ uploadFailed: false, online: false, pendingMs: 0 })).toBe('preparing');
+    expect(deliveryCardState({ uploadFailed: false, online: false, pendingMs: DELIVERY_PENDING_MS })).toBe('preparing');
+    expect(deliveryCardState({ uploadFailed: false, online: false, pendingMs: 600_000 })).toBe('preparing');
   });
 
   it('reports permanent upload failure above everything else', () => {

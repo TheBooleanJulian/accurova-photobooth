@@ -299,4 +299,25 @@ describe('delivery queue', () => {
     const record = await queue.enqueue({ id: 'shared-1', templateId: 'lrdt', serverSessionId: null, blob });
     expect(record.id).toBe('shared-1');
   });
+
+  it('treats a local offline session id as no server session and creates one at drain', async () => {
+    const { queue, api } = setup();
+    await queue.enqueue({ templateId: 'lrdt', serverSessionId: 'local-abc123', blob });
+    const result = await queue.drain(api);
+    expect(api.createSession).toHaveBeenCalledTimes(1);
+    expect(api.uploadResult).toHaveBeenCalledWith('s1', blob);
+    expect(result.delivered[0]).toMatchObject({ status: 'delivered', serverSessionId: 's1' });
+  });
+
+  it('survives a shell update: a fresh queue over the same storage still drains', async () => {
+    // A service-worker update swaps Cache Storage only; IndexedDB records
+    // persist. Simulate the post-update page: a brand-new queue instance
+    // reading the same persisted storage.
+    const { queue, storage, api } = setup();
+    await queue.enqueue({ templateId: 'lrdt', serverSessionId: null, blob });
+    const afterUpdate = createDeliveryQueue(storage, { now: () => 1_000_000 });
+    expect(await afterUpdate.list()).toHaveLength(1);
+    const result = await afterUpdate.drain(api);
+    expect(result.delivered[0]).toMatchObject({ status: 'delivered', delivery: { token: 'tok' } });
+  });
 });

@@ -19,7 +19,7 @@ import {
 import { PrintControl } from './PrintControl';
 import { ShareButton } from './ShareButton';
 import { api } from '../../services/api';
-import { KioskButton, Title, type KioskContext } from './ui';
+import { KioskButton, OfflineChip, Title, type KioskContext } from './ui';
 
 /** Closes itself after this long without a tap, so the kiosk never stays on someone's photo. */
 const IDLE_CLOSE_MS = 60_000;
@@ -393,6 +393,7 @@ export function HistoryPanel({
       className="fixed inset-0 z-50 flex flex-col gap-4 bg-[var(--k-bg)] px-8 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]"
       onPointerDown={() => setTouched((n) => n + 1)}
     >
+      <OfflineChip t={t} />
       <Title className="text-3xl sm:text-4xl">{t('history.title')}</Title>
 
       {selected ? (

@@ -94,7 +94,10 @@ export default defineConfig(({ mode }) => ({
     // self-signed certificate so a tablet on the same Wi-Fi can open the page.
     ...(mode === 'lan' ? [basicSsl()] : []),
     VitePWA({
-      registerType: 'autoUpdate',
+      // Registration is manual (main.tsx) so updates can be deferred to
+      // the welcome screen instead of reloading mid-guest.
+      registerType: 'prompt',
+      injectRegister: false,
       manifest: {
         name: 'Accurova Photobooth',
         short_name: 'Photobooth',
@@ -112,11 +115,16 @@ export default defineConfig(({ mode }) => ({
         globIgnores: ['templates/**'],
         additionalManifestEntries: templatePrecacheEntries(),
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
-        // New builds take over immediately; outdated caches are dropped, so a
-        // kiosk never sits on a stale shell.
-        skipWaiting: true,
+        // A new build waits until the booth reaches the welcome screen
+        // (features/kiosk/swUpdate), then activates and reloads. Outdated
+        // shell caches are dropped on activation; IndexedDB (vault,
+        // queue, session) is a separate store and is never touched.
+        skipWaiting: false,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
+        // SPA routes (/kiosk/<template>) must boot offline: navigations
+        // fall back to the precached shell.
+        navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/templates\//, /^\/api\//],
         // Template JSON must always be fresh; assets can be cached for offline resilience.
         runtimeCaching: [

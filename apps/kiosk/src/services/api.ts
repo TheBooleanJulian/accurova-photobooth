@@ -37,6 +37,15 @@ export const REQUEST_TIMEOUT_MS = 30_000;
  * a 12 s attempt fails fast and the queue's next retry gets a fresh chance.
  */
 export const DELIVERY_TIMEOUT_MS = 12_000;
+/**
+ * Best-effort session creation (on-device path) gets a short leash: the
+ * session is a nice-to-have the queue can create later, and a guest must
+ * never watch a spinner for the full 30 s request ceiling on a dead
+ * uplink before composing starts.
+ */
+export const SESSION_CREATE_TIMEOUT_MS = 4_000;
+/** Health probes are connectivity checks, not work: fail fast. */
+export const HEALTH_TIMEOUT_MS = 4_000;
 
 export interface WaitOptions {
   intervalMs?: number;
@@ -112,6 +121,21 @@ export class PhotoboothApi {
 
   private async json<T>(path: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
     return (await (await this.request(path, init, timeoutMs)).json()) as T;
+  }
+
+  /**
+   * Reachability probe for the connectivity watch. Resolves true when the
+   * server answered at all (even a 404 from an API without a health route
+   * proves the network path works); false on network failure or timeout.
+   */
+  async health(timeoutMs: number = HEALTH_TIMEOUT_MS): Promise<boolean> {
+    if (!this.configured) return false;
+    try {
+      await this.request('/api/health', { method: 'GET' }, timeoutMs);
+      return true;
+    } catch (error) {
+      return error instanceof ApiError && error.code === 'http';
+    }
   }
 
   createSession(templateId: string, timeoutMs?: number): Promise<SessionView> {

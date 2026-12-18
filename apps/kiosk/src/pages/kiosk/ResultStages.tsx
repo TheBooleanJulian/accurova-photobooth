@@ -9,7 +9,9 @@ import {
 } from '../../features/delivery/deliveryState';
 import { deliveryQueue } from '../../features/delivery/uploadQueue';
 import { useDeliveryStatus } from '../../features/delivery/useUploadQueue';
+import { connectivity, mayReachServer, useConnectivity } from '../../features/kiosk/connectivity';
 import { fallbackSessionError, runPipeline, type PipelineStep } from '../../features/processing/pipeline';
+import { serverSessionId } from '../../features/session/localSession';
 import type { SessionError } from '../../features/session/sessionMachine';
 import { ON_DEVICE, cutout } from '../../features/segmentation/onDevice';
 import { downloadSoftCopy, photoStore, softCopyStem, triggerDownload } from '../../features/storage/photoStore';
@@ -139,6 +141,9 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
         },
         render: (request) => renderFinalImage(request, { assetUrl }),
         segmentLocally: ON_DEVICE ? cutout : undefined,
+        // Fully offline: skip every server call and run under a local
+        // session id; the queue delivers when the network returns.
+        online: mayReachServer(connectivity()),
         // Delivery is queued, never a gate: the photo is persisted here and
         // the result screen (with Print) opens as soon as it is composed.
         // The soft-copy vault write rides along: photo + thumbnail land in
@@ -247,24 +252,15 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
   /** The vault could not store this photo: warn loudly, save from memory. */
   const [vaultMissing, setVaultMissing] = useState(false);
   const [savedSoftCopy, setSavedSoftCopy] = useState(false);
-  // Offline-aware result: in SELPHY Direct mode the tablet has no internet,
-  // so the QR cannot arrive until the booth reconnects. Lead with Print and
-  // Share then, and say so plainly instead of implying the link is moments away.
-  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
-  // How long this screen has waited for the token. The card stays neutral
-  // ("Preparing your download link…") for the first minute of retries; only
-  // sustained failure (or the browser going offline) earns the
-  // no-connection card. See delivery/deliveryState.
+  // Offline-aware result: with no connection (SELPHY Direct, dead hotspot)
+  // the QR cannot arrive until the booth reconnects. Offline is a normal
+  // booth state, not a failure: the card stays calm ("your link will be
+  // ready shortly") and leads with Print/Save. The no-connection card is
+  // only for online-but-failing delivery. See delivery/deliveryState.
+  const connection = useConnectivity();
+  const online = connection === 'online';
+  // How long this screen has waited for the token.
   const [pendingMs, setPendingMs] = useState(0);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
-    };
-  }, []);
   useEffect(() => {
     if (token) return;
     const startedAt = Date.now();
@@ -285,8 +281,12 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
   // timer/backoff takes over and Recent photos carries the link.
   useEffect(() => {
     if (token) return;
-    const drain = () =>
+    const drain = () => {
+      // Fully offline: uploads cannot leave the tablet; the global
+      // queue drain fires on reconnect instead of burning attempts here.
+      if (connectivity() === 'offline') return;
       void deliveryQueue.drain(api, { ignoreBackoffFor: session.localDeliveryId }).catch(() => undefined);
+    };
     drain();
     const interval = setInterval(drain, RESULT_DRAIN_INTERVAL_MS);
     const stop = setTimeout(() => clearInterval(interval), RESULT_FAST_DRAIN_MS);
@@ -434,7 +434,13 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
             <div className="flex w-full flex-col items-center gap-4 rounded-2xl bg-[var(--k-surface)] p-6 text-center shadow-lg">
               {!uploadFailed && !offlineMode && <Spinner />}
               <p className="text-lg leading-snug opacity-85" aria-live="polite">
-                {uploadFailed ? t('result.uploadFailed') : offlineMode ? t('result.offlineNote') : t('result.uploadQueued')}
+                {uploadFailed
+                  ? t('result.uploadFailed')
+                  : offlineMode
+                    ? t('result.offlineNote')
+                    : !online
+                      ? t('result.offlineQueued')
+                      : t('result.uploadQueued')}
               </p>
             </div>
           )}
@@ -479,7 +485,9 @@ export function CompleteStage({ ctx, resetAfterMs = 7000 }: { ctx: KioskContext;
 
   useEffect(() => {
     // Best effort: the download link works whether or not this call succeeds.
-    if (session.sessionId) void api.completeSession(session.sessionId).catch(() => undefined);
+    // A local (offline) session id is never sent to the API.
+    const serverId = serverSessionId(session.sessionId);
+    if (serverId) void api.completeSession(serverId).catch(() => undefined);
     const timer = setTimeout(() => send({ type: 'RESET' }), resetAfterMs);
     return () => clearTimeout(timer);
   }, [session.sessionId, send, resetAfterMs]);
