@@ -59,7 +59,9 @@ describe('session machine', () => {
     const background = run(toProcessing.slice(0, 4));
     expect(transition(background, { type: 'CONFIRM_BACKGROUND' })).toBe(background); // nothing selected yet
     const processing = run(toProcessing);
-    expect(transition(processing, { type: 'BACK' })).toBe(processing); // no leaving mid-processing
+    // Back always leaves processing (the persistent nav must work mid-compose);
+    // Retake still needs a failure first.
+    expect(transition(processing, { type: 'BACK' })).toMatchObject({ stage: 'background', shots: [], capture: null });
     expect(transition(processing, { type: 'RETAKE' })).toBe(processing);
   });
 
@@ -136,7 +138,8 @@ describe('resumeSession', () => {
     expect(resumeSession(at(toProcessing.slice(0, 5)), context).stage).toBe('background');
     expect(resumeSession(at(toProcessing.slice(0, 6)), context).stage).toBe('camera');
     expect(resumeSession(at(toProcessing.slice(0, 7)), context).stage).toBe('review');
-    expect(resumeSession(at(toProcessing), context)).toMatchObject({ stage: 'processing', error: null });
+    // A compose never resumes after a reload: back to the camera instead.
+    expect(resumeSession(at(toProcessing), context)).toMatchObject({ stage: 'camera', shots: [], capture: null });
   });
 
   it('sends the visitor back to the camera when the photograph is gone', () => {
@@ -264,7 +267,29 @@ describe('offline result (composed before delivery)', () => {
     const context = { now: T0 + 60_000, hasCaptureImage: true, maxAgeMs: 15 * 60_000 };
     const processing = { ...run(toProcessing), localDeliveryId: 'local-1' };
     expect(resumeSession(processing, { ...context, hasFinalImage: true })).toMatchObject({ stage: 'result', error: null });
-    expect(resumeSession(processing, { ...context, hasFinalImage: false })).toMatchObject({ stage: 'processing' });
+    // No composed photo survived: never resume the dead compose.
+    expect(resumeSession(processing, { ...context, hasFinalImage: false })).toMatchObject({
+      stage: 'camera',
+      shots: [],
+      localDeliveryId: null,
+    });
+  });
+
+  it('lets the persistent nav leave review and processing, and recovers from a watchdog timeout', () => {
+    const review = run(toProcessing.slice(0, 7));
+    expect(transition(review, { type: 'BACK' })).toMatchObject({ stage: 'camera', capture: null });
+
+    const processing = run(toProcessing);
+    const timedOut = transition(processing, {
+      type: 'FAILED',
+      error: { code: 'processing', retryable: true, retake: false, ref: 'COMPOSE_TIMEOUT' },
+    });
+    expect(timedOut).toMatchObject({ stage: 'processing', error: { ref: 'COMPOSE_TIMEOUT' } });
+    expect(isBusy(timedOut)).toBe(false);
+    expect(transition(timedOut, { type: 'RETRY' })).toMatchObject({ stage: 'processing', error: null });
+    expect(transition(timedOut, { type: 'RESET' }).stage).toBe('welcome');
+    // Start over works mid-compose too, before any failure.
+    expect(transition(processing, { type: 'RESET' }).stage).toBe('welcome');
   });
 });
 

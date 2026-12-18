@@ -72,6 +72,39 @@ function useBooth(templateId: string) {
 
 const IDLE_WARNING_SECONDS = 15;
 
+/**
+ * Navigation that is always on screen, on every stage after welcome —
+ * including while a photo is being created. Back returns one step where
+ * the flow allows it; Start over abandons the session (which also aborts
+ * any in-flight compose as its screen unmounts). The welcome screen needs
+ * neither, and the complete screen carries its own Start over.
+ */
+function NavBar({ t, session, send }: { t: Translate; session: KioskContext['session']; send: KioskContext['send'] }) {
+  const { stage } = session;
+  if (stage === 'welcome' || stage === 'complete') return null;
+  const canBack =
+    stage === 'instructions' ||
+    stage === 'frame' ||
+    stage === 'camera' ||
+    stage === 'review' ||
+    stage === 'processing' ||
+    (stage === 'background' && session.shots.length === 0);
+  const look =
+    'min-h-14 rounded-full border-2 border-[var(--k-primary)] bg-[var(--k-surface)]/85 px-6 text-lg font-semibold text-[var(--k-primary)] transition-transform active:scale-[0.97]';
+  return (
+    <nav aria-label="Booth navigation" className="fixed bottom-4 left-4 z-40 flex gap-3">
+      {canBack && (
+        <button type="button" onClick={() => send({ type: 'BACK' })} className={look}>
+          {t('action.back')}
+        </button>
+      )}
+      <button type="button" onClick={() => send({ type: 'RESET' })} className={look}>
+        {t('action.startOver')}
+      </button>
+    </nav>
+  );
+}
+
 /** "Are you still there?" with a countdown; any tap keeps the session. */
 function IdleWarning({ t, onStay, onTimeout }: { t: Translate; onStay: () => void; onTimeout: () => void }) {
   const [left, setLeft] = useState(IDLE_WARNING_SECONDS);
@@ -278,6 +311,7 @@ function Kiosk({ template, frames, store }: Booth) {
       )}
       {session.stage === 'result' && <ResultStage ctx={ctx} finalImage={finalImage} />}
       {session.stage === 'complete' && <CompleteStage ctx={ctx} />}
+      <NavBar t={t} session={session} send={send} />
       <button
         type="button"
         aria-pressed={!musicOn}

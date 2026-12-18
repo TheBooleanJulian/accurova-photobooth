@@ -78,6 +78,13 @@ interface ProcessingProps {
   onFinal: (image: Blob) => void;
 }
 
+/**
+ * A compose that runs longer than this is treated as failed: the pipeline
+ * is aborted and the visitor gets the error screen (Try again / Start
+ * over) instead of an endless spinner.
+ */
+export const COMPOSE_WATCHDOG_MS = 45_000;
+
 export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingProps) {
   const { template, frame, t, session, send, assetUrl } = ctx;
   const [step, setStep] = useState<PipelineStep>('session');
@@ -93,6 +100,17 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
       return;
     }
     const controller = new AbortController();
+    // Watchdog: never spin forever. On expiry the run is aborted (its late
+    // result is ignored via the aborted checks below) and the error state
+    // takes over. Cleared when the run settles or the screen unmounts —
+    // including when the visitor leaves via the persistent nav.
+    const watchdog = setTimeout(() => {
+      controller.abort();
+      send({
+        type: 'FAILED',
+        error: { code: 'processing', retryable: true, retake: false, ref: 'COMPOSE_TIMEOUT' },
+      });
+    }, COMPOSE_WATCHDOG_MS);
     runPipeline(
       {
         template,
@@ -149,7 +167,10 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
         if (sessionError.ref === 'UNEXPECTED') console.error('photobooth pipeline failed unexpectedly', error);
         send({ type: 'FAILED', error: sessionError });
       });
-    return () => controller.abort();
+    return () => {
+      clearTimeout(watchdog);
+      controller.abort();
+    };
     // The pipeline restarts only when a failure is cleared (RETRY) or its inputs change.
   }, [failed, capture, captures, template, frame, session.backgroundId, session.shotBackgrounds, send, assetUrl, onFinal]);
 

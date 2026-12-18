@@ -152,6 +152,8 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
     case 'review':
       // A retake replaces only the shot under review; earlier confirmed shots stay.
       if (event.type === 'RETAKE') return { ...state, capture: null, error: null, stage: 'camera', retakes: state.retakes + 1 };
+      // The persistent Back control returns to the camera for this shot.
+      if (event.type === 'BACK') return { ...state, capture: null, error: null, stage: 'camera' };
       if (event.type === 'CONFIRM_PHOTO' && state.capture && state.backgroundId) {
         const shots = [...state.shots, state.capture];
         const shotBackgrounds = [...state.shotBackgrounds, state.backgroundId];
@@ -185,11 +187,13 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
       }
       if (event.type === 'FAILED') return { ...state, error: event.error };
       if (event.type === 'RETRY' && state.error?.retryable) return { ...state, error: null };
-      // Only a failure lets the visitor leave processing; otherwise they wait for the result.
+      // A failure lets the visitor retake; Back always leaves processing —
+      // the persistent nav must work even while a compose is running (the
+      // screen aborts the in-flight pipeline as it unmounts).
       if (event.type === 'RETAKE' && state.error) {
         return { ...discardPhoto(state), stage: 'camera', retakes: state.retakes + 1 };
       }
-      if (event.type === 'BACK' && state.error) return { ...discardPhoto(state), stage: 'background' };
+      if (event.type === 'BACK') return { ...discardPhoto(state), stage: 'background' };
       return state;
 
     case 'result':
@@ -236,20 +240,24 @@ export function resumeSession(saved: SessionState, context: ResumeContext): Sess
     const valid = saved.delivery && Date.parse(saved.delivery.expiresAt) > context.now;
     return valid || context.hasFinalImage ? { ...saved, error: null } : fresh;
   }
-  // Composed before the reload: go straight back to the printable result
-  // instead of re-running the pipeline.
-  if (saved.stage === 'processing' && context.hasFinalImage && saved.localDeliveryId) {
-    return { ...saved, stage: 'result', error: null };
+  // A compose never survives a reload: its pipeline died with the page, and
+  // resuming the stage would restart a spinner that may hang the same way.
+  // If the photograph was already composed, show the printable result;
+  // otherwise send the visitor back to the camera so a refresh always
+  // unsticks the booth.
+  if (saved.stage === 'processing') {
+    return context.hasFinalImage
+      ? { ...saved, stage: 'result', error: null }
+      : { ...discardPhoto(saved), stage: 'camera' };
   }
   if (saved.stage === 'instructions' || saved.stage === 'camera') return { ...saved, error: null };
 
   if (saved.stage === 'frame') return { ...discardPhoto(saved), error: null };
   if (saved.stage === 'background' && saved.shots.length === 0) return { ...saved, error: null };
-  // review and processing (and a later shot's backdrop) need their photographs.
+  // review and a later shot's backdrop need their photographs.
   const needsImages = saved.stage === 'review' ? saved.capture !== null : saved.shots.length > 0;
   if (!needsImages || !context.hasCaptureImage) {
     return { ...discardPhoto(saved), stage: 'camera' };
   }
-  // A processing stage restarts its pipeline; the server job is idempotent.
   return { ...saved, error: null };
 }
