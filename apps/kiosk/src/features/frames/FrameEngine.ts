@@ -106,9 +106,10 @@ export class FrameEngine {
             image: await this.loadSponsor(this.assetUrl(slot.asset), box),
             box,
             align: slot.position.endsWith('-left') ? 'left' : slot.position.endsWith('-right') ? 'right' : 'center',
-            // Sponsor marks get a cream chip for legibility; brand slots (e.g. the
-            // template logo) are drawn bare over the frame artwork.
-            chip: slot.id.startsWith('sponsor-'),
+            // Sponsor marks get the shared cream block for legibility unless
+            // the slot opts out (frame artwork already provides a blank
+            // area); brand slots are drawn bare over the frame artwork.
+            chip: slot.chip ?? slot.id.startsWith('sponsor-'),
           });
         } catch {
           // A missing logo must not cost the visitor their photograph.
