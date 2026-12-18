@@ -58,6 +58,12 @@ export const sponsorSlotSchema = z.object({
   enabled: z.boolean().default(true),
   /** Box the logo is fitted into (aspect ratio preserved), normalised to the frame. */
   box: z.object({ x: unit, y: unit, width: unit, height: unit }),
+  /**
+   * Draw the shared sponsor block behind this slot. Defaults to true for
+   * sponsor-* slots; set false when the frame artwork already provides a
+   * blank area for the logos and no block should cover its graphics.
+   */
+  chip: z.boolean().optional(),
 });
 
 export const frameSchema = z.object({

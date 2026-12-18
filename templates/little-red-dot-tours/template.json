@@ -158,7 +158,7 @@
     {
       "id": "lrdt-standard-frame",
       "name": "Little Red Dot Tours classic (1 photo)",
-      "version": "1.4.4",
+      "version": "1.4.5",
       "asset": "frames/lrdt-standard-frame.svg",
       "format": "svg",
       "targetAspectRatio": "9:16",
@@ -186,10 +186,11 @@
           "enabled": true,
           "box": {
             "x": 0.04,
-            "y": 0.855,
+            "y": 0.88,
             "width": 0.3021,
-            "height": 0.062
-          }
+            "height": 0.058
+          },
+          "chip": false
         },
         {
           "id": "sponsor-royal-wings-travel",
@@ -198,10 +199,11 @@
           "enabled": true,
           "box": {
             "x": 0.3541,
-            "y": 0.855,
+            "y": 0.88,
             "width": 0.1926,
-            "height": 0.062
-          }
+            "height": 0.058
+          },
+          "chip": false
         },
         {
           "id": "sponsor-soflle",
@@ -210,10 +212,11 @@
           "enabled": true,
           "box": {
             "x": 0.5587,
-            "y": 0.855,
+            "y": 0.88,
             "width": 0.0743,
-            "height": 0.062
-          }
+            "height": 0.058
+          },
+          "chip": false
         },
         {
           "id": "sponsor-8hours-sg",
@@ -222,10 +225,11 @@
           "enabled": true,
           "box": {
             "x": 0.645,
-            "y": 0.855,
+            "y": 0.88,
             "width": 0.188,
-            "height": 0.062
-          }
+            "height": 0.058
+          },
+          "chip": false
         },
         {
           "id": "sponsor-im18-trading",
@@ -234,10 +238,11 @@
           "enabled": true,
           "box": {
             "x": 0.845,
-            "y": 0.855,
+            "y": 0.88,
             "width": 0.1151,
-            "height": 0.062
-          }
+            "height": 0.058
+          },
+          "chip": false
         }
       ],
       "placeholder": true,
@@ -246,7 +251,7 @@
     {
       "id": "lrdt-strip-frame",
       "name": "Little Red Dot Tours photo strip (2 shots)",
-      "version": "1.2.3",
+      "version": "1.2.4",
       "asset": "frames/lrdt-strip-frame.png",
       "format": "png",
       "targetAspectRatio": "1:3",
@@ -312,10 +317,11 @@
           "enabled": true,
           "box": {
             "x": 0.04,
-            "y": 0.85,
+            "y": 0.944,
             "width": 0.3021,
-            "height": 0.06
-          }
+            "height": 0.04
+          },
+          "chip": false
         },
         {
           "id": "sponsor-royal-wings-travel",
@@ -324,10 +330,11 @@
           "enabled": true,
           "box": {
             "x": 0.3541,
-            "y": 0.85,
+            "y": 0.944,
             "width": 0.1926,
-            "height": 0.06
-          }
+            "height": 0.04
+          },
+          "chip": false
         },
         {
           "id": "sponsor-soflle",
@@ -336,10 +343,11 @@
           "enabled": true,
           "box": {
             "x": 0.5587,
-            "y": 0.85,
+            "y": 0.944,
             "width": 0.0743,
-            "height": 0.06
-          }
+            "height": 0.04
+          },
+          "chip": false
         },
         {
           "id": "sponsor-8hours-sg",
@@ -348,10 +356,11 @@
           "enabled": true,
           "box": {
             "x": 0.645,
-            "y": 0.85,
+            "y": 0.944,
             "width": 0.188,
-            "height": 0.06
-          }
+            "height": 0.04
+          },
+          "chip": false
         },
         {
           "id": "sponsor-im18-trading",
@@ -360,10 +369,11 @@
           "enabled": true,
           "box": {
             "x": 0.845,
-            "y": 0.85,
+            "y": 0.944,
             "width": 0.1151,
-            "height": 0.06
-          }
+            "height": 0.04
+          },
+          "chip": false
         }
       ],
       "printCopies": 2
