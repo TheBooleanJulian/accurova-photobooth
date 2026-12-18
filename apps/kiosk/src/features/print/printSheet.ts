@@ -9,6 +9,19 @@ import { printSheetLayout, type PrintSheetSpec } from '@accurova/image-engine';
 
 /** Renders `copies` of the photo side by side at the paper size, with thin cut guides. */
 export async function buildPrintSheet(photo: Blob, spec: PrintSheetSpec): Promise<Blob> {
+  return (await buildPrintSheetWithSize(photo, spec)).blob;
+}
+
+/**
+ * As buildPrintSheet, but also returns the sheet's pixel size from the
+ * layout, so callers (the PDF builder) never need to decode the sheet a
+ * second time just to learn its dimensions — on a memory-tight tablet that
+ * extra decode is one of the things that makes preparation fail.
+ */
+export async function buildPrintSheetWithSize(
+  photo: Blob,
+  spec: PrintSheetSpec,
+): Promise<{ blob: Blob; width: number; height: number }> {
   const bitmap = await createImageBitmap(photo);
   const layout = printSheetLayout({ width: bitmap.width, height: bitmap.height }, spec);
   const canvas = document.createElement('canvas');
@@ -42,7 +55,7 @@ export async function buildPrintSheet(photo: Blob, spec: PrintSheetSpec): Promis
   );
   canvas.width = 0;
   canvas.height = 0;
-  return blob;
+  return { blob, width: layout.sheet.width, height: layout.sheet.height };
 }
 
 const STYLE_ID = 'photobooth-print-style';
@@ -62,7 +75,7 @@ function ensurePrintStyle(paper: { widthMm: number; heightMm: number }): void {
       html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; height: ${paper.heightMm}mm; overflow: hidden; }
       body > *:not(#${ROOT_ID}) { display: none !important; }
       #${ROOT_ID} { display: block !important; }
-      #${ROOT_ID} img { display: block; width: ${paper.widthMm}mm; height: calc(${paper.heightMm}mm - 0.5mm); object-fit: contain; break-after: page; page-break-after: always; }
+      #${ROOT_ID} img { display: block; width: ${paper.widthMm}mm; height: calc(${paper.heightMm}mm - 0.5mm); object-fit: contain; -webkit-print-color-adjust: exact; print-color-adjust: exact; break-after: page; page-break-after: always; }
       #${ROOT_ID} img:last-child { break-after: auto; page-break-after: auto; }
     }`;
 }

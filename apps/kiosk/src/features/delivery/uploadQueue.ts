@@ -93,6 +93,15 @@ export interface DrainResult {
   pending: number;
 }
 
+export interface DrainOptions {
+  /**
+   * Record to attempt even if its backoff has not elapsed. The result
+   * screen passes the photo on display: its guest is standing there, so
+   * its retries run on the screen's fast cadence, not the queue's backoff.
+   */
+  ignoreBackoffFor?: string | null;
+}
+
 export interface DeliveryQueue {
   enqueue(input: EnqueueInput): Promise<QueuedDelivery>;
   list(): Promise<QueuedDelivery[]>;
@@ -100,7 +109,7 @@ export interface DeliveryQueue {
   getByToken(token: string): Promise<QueuedDelivery | null>;
   /** Deletes a record and its local blob (staff pruning a Recent-photos entry). */
   remove(id: string): Promise<void>;
-  drain(api: QueueApi): Promise<DrainResult>;
+  drain(api: QueueApi, options?: DrainOptions): Promise<DrainResult>;
 }
 
 export interface DeliveryQueueOptions {
@@ -194,14 +203,17 @@ export function createDeliveryQueue(storage: QueueStorage, options: DeliveryQueu
       });
     },
 
-    drain(api) {
+    drain(api, options) {
       return locked(async () => {
         const delivered: QueuedDelivery[] = [];
         let records = prune(await storage.load());
         // A record left 'uploading' by a crash or reload is simply due again.
         records = records.map((r) => (r.status === 'uploading' ? { ...r, status: 'queued' as const } : r));
         const due = records
-          .filter((r) => r.status === 'queued' && r.nextAttemptAt <= now())
+          .filter(
+            (r) =>
+              r.status === 'queued' && (r.nextAttemptAt <= now() || r.id === options?.ignoreBackoffFor),
+          )
           .sort((a, b) => a.createdAt - b.createdAt);
         for (const record of due) {
           record.status = 'uploading';

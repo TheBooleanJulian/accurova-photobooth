@@ -14,6 +14,7 @@ import { IdleTimer, watchActivity } from '../../features/kiosk/IdleTimer';
 import { WakeLockController } from '../../features/kiosk/WakeLock';
 import { isBusy, type SessionEvent } from '../../features/session/sessionMachine';
 import { createSessionStore, type SessionStore } from '../../features/session/sessionStore';
+import { createAssetCache, templateAssetPaths, type AssetCache } from '../../features/templates/assetCache';
 import { templateRegistry } from '../../features/templates/registry';
 import { CameraStage, FrameStage, InstructionsStage, ReviewStage, WelcomeStage } from './CaptureStages';
 import { BackgroundStage, CompleteStage, ProcessingStage, ResultStage } from './ResultStages';
@@ -24,6 +25,8 @@ interface Booth {
   /** Every usable frame; the template's default first. */
   frames: LoadedFrame[];
   store: StoreApi<SessionStore>;
+  /** Template artwork held as blob URLs, so compose never fetches mid-flow. */
+  assets: AssetCache;
 }
 
 /** Loads everything a booth needs before a visitor can start: template, frame, saved session. */
@@ -33,11 +36,19 @@ function useBooth(templateId: string) {
 
   useEffect(() => {
     let cancelled = false;
+    let assets: AssetCache | null = null;
     setBooth(null);
     setProblem(null);
     (async () => {
       const template = await templateRegistry.load(templateId);
-      const engine = new FrameEngine((path) => templateRegistry.assetUrl(template.id, path));
+      // Fetch every artwork file now, while the connection works: compose
+      // loads backgrounds at render time, and a hotspot drop mid-flow must
+      // not take a guest's photo down with it.
+      assets = createAssetCache();
+      const cache = assets;
+      const assetUrl = (path: string) => cache.resolve(templateRegistry.assetUrl(template.id, path));
+      await cache.preload(templateAssetPaths(template).map((path) => templateRegistry.assetUrl(template.id, path)));
+      const engine = new FrameEngine(assetUrl);
       // Validate every frame now, so broken artwork is caught before anyone queues up.
       // A broken extra frame is left out; a broken default frame stops the booth.
       const frames: LoadedFrame[] = [];
@@ -55,8 +66,10 @@ function useBooth(templateId: string) {
         shotCount: frames[0]!.windows.length,
       });
       await store.getState().hydrate();
-      if (!cancelled) setBooth({ template, frames, store });
+      if (!cancelled) setBooth({ template, frames, store, assets: cache });
+      else cache.clear();
     })().catch((error: Error) => {
+      assets?.clear();
       if (cancelled) return;
       const details =
         error instanceof TemplateLoadError ? error.issues : error instanceof FrameError ? error.validation.errors : [];
@@ -160,7 +173,7 @@ export function KioskPage() {
   return <Kiosk key={booth.template.id} {...booth} />;
 }
 
-function Kiosk({ template, frames, store }: Booth) {
+function Kiosk({ template, frames, store, assets }: Booth) {
   const session = useStore(store, (state) => state.session);
   const captureImage = useStore(store, (state) => state.captureImage);
   const shotImages = useStore(store, (state) => state.shotImages);
@@ -172,7 +185,11 @@ function Kiosk({ template, frames, store }: Booth) {
   const rootRef = useRef<HTMLElement>(null);
 
   const send = useCallback((event: SessionEvent) => store.getState().send(event), [store]);
-  const assetUrl = useCallback((path: string) => templateRegistry.assetUrl(template.id, path), [template.id]);
+  // Preloaded blob URLs where available: asset loads stay local all session.
+  const assetUrl = useCallback(
+    (path: string) => assets.resolve(templateRegistry.assetUrl(template.id, path)),
+    [assets, template.id],
+  );
   const setFinal = useCallback((image: Blob) => store.getState().setFinal(image), [store]);
 
   // Locale strings. A failed load falls back to the built-in English copy.

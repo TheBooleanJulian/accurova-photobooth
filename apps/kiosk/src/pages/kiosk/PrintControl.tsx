@@ -9,11 +9,12 @@ const MAX_SHEETS = 10;
 
 /**
  * Staff print control: how many sheets, then Print. The sheet (JPEG + an
- * exact 100 × 148 mm PDF) is built as soon as the photo is known, so the
- * Print tap opens the PDF synchronously; Share → Print from the PDF prints
- * at true size with no browser header/footer. "Show print sheet" is the
- * always-available fallback: the sheet full-screen with the PDF link, a
- * Share path for the JPEG, and browser print as a last resort.
+ * exact 100 × 148 mm PDF) is built as soon as the photo is known. Print is
+ * one tap: it calls window.print() synchronously inside the tap, and the
+ * print stylesheet renders only the prepared sheet at exact paper size, so
+ * the iOS AirPrint sheet opens directly — the guest picks the SELPHY once
+ * and taps Print. The exact-size PDF (Share → Print) and Share/AirDrop
+ * remain as fallbacks under "Show print sheet".
  * Renders nothing when this frame cannot be printed.
  */
 export function PrintControl({
@@ -42,11 +43,26 @@ export function PrintControl({
   const step = (delta: number) => setSheets((n) => Math.min(MAX_SHEETS, Math.max(1, n + delta)));
   const stepper = 'grid size-12 place-items-center rounded-full border-2 border-[var(--k-primary)] text-2xl text-[var(--k-primary)] disabled:opacity-30';
   const print = () => {
-    // Synchronous first: opening the PDF inside the tap is what iPadOS honours.
-    if (printer.printNow()) return;
-    // Nothing prepared yet (or the tab was blocked): show the sheet with
-    // its PDF link and Share path instead of failing silently.
-    void prepare(photo, sheets).then(() => setShowSheet(true));
+    // One tap, straight to the AirPrint sheet: window.print() inside the
+    // tap's own task is what iPadOS honours, and the print stylesheet
+    // renders only the prepared sheet at exact paper size.
+    if (printer.htmlPrintNow()) return;
+    // Nothing prepared yet: prepare again — a tap after a failed
+    // preparation is a fresh attempt, not a dead end — then show the sheet
+    // overlay, whose Print button fires inside its own tap. If preparation
+    // fails again, the failure message below is the honest state.
+    void prepare(photo, sheets).then((ok) => {
+      if (ok) setShowSheet(true);
+    });
+  };
+  const openSheet = () => {
+    if (printer.sheetUrl && !printer.failed) {
+      setShowSheet(true);
+      return;
+    }
+    void prepare(photo, sheets).then((ok) => {
+      if (ok) setShowSheet(true);
+    });
   };
   // Stacked (stepper row, then Print) so the control fits the narrow
   // Recent-photos column as well as the full-width result screen.
@@ -63,14 +79,14 @@ export function PrintControl({
           +
         </button>
       </div>
-      <KioskButton variant="secondary" disabled={printer.preparing} onClick={print}>
+      <KioskButton disabled={printer.preparing} onClick={print}>
         {printer.preparing ? t('print.preparing') : t('print.button')}
       </KioskButton>
-      <p className="max-w-md text-center text-sm leading-snug opacity-70">{t('print.pdfHint')}</p>
+      <p className="max-w-md text-center text-sm leading-snug opacity-70">{t('print.hint')}</p>
       <button
         type="button"
         className="min-h-11 text-base text-[var(--k-primary)] underline underline-offset-4"
-        onClick={() => setShowSheet(true)}
+        onClick={openSheet}
       >
         {t('print.openSheet')}
       </button>
@@ -82,8 +98,9 @@ export function PrintControl({
           ) : (
             <p className="text-xl">{t('print.preparing')}</p>
           )}
-          <p className="max-w-xl text-lg leading-snug opacity-90">{t('print.pdfHint')}</p>
+          <p className="max-w-xl text-lg leading-snug opacity-90">{t('print.hint')}</p>
           <div className="flex flex-wrap items-start justify-center gap-4">
+            <KioskButton onClick={() => printer.htmlPrintNow()}>{t('print.button')}</KioskButton>
             {printer.pdfUrl && (
               <a
                 href={printer.pdfUrl}
@@ -95,11 +112,11 @@ export function PrintControl({
               </a>
             )}
             <ShareButton blob={printer.sheet} t={t} filename="photobooth-print-sheet.jpg" />
-            <KioskButton variant="secondary" onClick={() => printer.htmlPrintNow()}>
-              {t('print.browserPrint')}
+            <KioskButton variant="secondary" onClick={() => setShowSheet(false)}>
+              {t('print.close')}
             </KioskButton>
-            <KioskButton onClick={() => setShowSheet(false)}>{t('print.close')}</KioskButton>
           </div>
+          <p className="max-w-xl text-base leading-snug opacity-75">{t('print.pdfHint')}</p>
         </div>
       )}
     </div>

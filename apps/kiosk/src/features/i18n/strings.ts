@@ -51,7 +51,8 @@ export const DEFAULT_STRINGS: LocaleStrings = {
   "welcome.sponsors": "Supported by",
   "sound.musicOn": "Music on",
   "sound.musicOff": "Music off",
-  "print.pdfHint": "Print opens the sheet as a PDF — tap Share, then Print, and choose the SELPHY printer and Postcard (4R) size.",
+  "print.hint": "Tap Print, choose the SELPHY printer and Postcard (4R) size, then tap Print.",
+  "print.pdfHint": "If printing doesn't start, open the print PDF instead — tap Share, then Print, and choose the SELPHY printer and Postcard (4R) size.",
   "print.openPdf": "Open print PDF",
   "print.browserPrint": "Try browser print",
   "history.queued": "Link on its way",
@@ -96,7 +97,7 @@ export const DEFAULT_STRINGS: LocaleStrings = {
   "action.startOver": "Start over",
   "result.done": "Done",
   "result.readyTitle": "Your photo is ready",
-  "result.uploadQueued": "Your download link is on its way. You can print now — the QR code will appear here in a moment.",
+  "result.uploadQueued": "Preparing your download link… You can print now — the QR code will appear here in a moment.",
   "result.uploadFailed": "Your photo is saved safely on this booth. Please ask a member of staff for your download link.",
   "complete.note": "Enjoy your photo. This screen will reset in a moment."
 };
