@@ -92,6 +92,7 @@ export const DEFAULT_STRINGS: LocaleStrings = {
   "error.not-configured": "This booth isn't ready yet. Please ask a member of staff.",
   "action.retry": "Try again",
   "action.retake": "Retake photo",
+  "action.back": "Back",
   "action.startOver": "Start over",
   "result.done": "Done",
   "result.readyTitle": "Your photo is ready",
