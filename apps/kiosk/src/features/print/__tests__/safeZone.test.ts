@@ -94,7 +94,7 @@ describe('template print safe zone', () => {
   // Sponsor legibility: every logo must print at least 6mm tall on 4R, on its
   // cream chip, in both frames. Logo aspects are the shipped assets' pixels.
   const LOGO_ASPECTS: Record<string, number> = {
-    'sponsor-accurova': 1061 / 261,
+    'sponsor-accurova': 760 / 531,
     'sponsor-royal-wings-travel': 640 / 247,
     'sponsor-soflle': 400 / 400,
     'sponsor-8hours-sg': 640 / 253,
@@ -141,10 +141,12 @@ describe('template print safe zone', () => {
     }
   });
 
-  it('lays standard sponsors out inside one sponsor box: full-width Accurova chip over a 2x2 grid', () => {
+  it('lays standard sponsors out inside one compact sponsor block: 3 over 2', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-standard-frame')!;
-    // The sponsor box drawn in the frame SVG (x52 y1516 w976 h344 of 1080x1920).
-    const box = { x: 52 / 1080, y: 1516 / 1920, width: 976 / 1080, height: 344 / 1920 };
+    // The compact sponsor block (88% wide, two rows) the compositor draws
+    // behind the union of the chipped slots, leaving frame art visible
+    // around it.
+    const box = { x: 0.06, y: 0.81, width: 0.88, height: 0.11 };
     for (const slot of frame.sponsorSlots) {
       expect(slot.box.x).toBeGreaterThanOrEqual(box.x - 0.001);
       expect(slot.box.y).toBeGreaterThanOrEqual(box.y - 0.001);
@@ -163,25 +165,27 @@ describe('template print safe zone', () => {
     expect(union.y).toBeCloseTo(box.y, 3);
     expect(union.right).toBeCloseTo(box.x + box.width, 3);
     expect(union.bottom).toBeCloseTo(box.y + box.height, 3);
-    const accurova = frame.sponsorSlots.find((s) => s.id === 'sponsor-accurova')!;
-    expect(accurova.box.width).toBeGreaterThanOrEqual(0.85);
-    const others = frame.sponsorSlots.filter((s) => s.id !== 'sponsor-accurova');
-    expect(others).toHaveLength(4);
-    expect(new Set(others.map((s) => s.box.width)).size).toBe(1);
-    expect(new Set(others.map((s) => s.box.height)).size).toBe(1);
-    expect(new Set(others.map((s) => s.box.x)).size).toBe(2);
-    expect(new Set(others.map((s) => s.box.y)).size).toBe(2);
+    // Two rows: three logos over two, one shared row height.
+    expect(new Set(frame.sponsorSlots.map((s) => s.box.y)).size).toBe(2);
     expect(new Set(frame.sponsorSlots.map((s) => s.box.height)).size).toBe(1);
+    const topRow = frame.sponsorSlots.filter((s) => s.box.y === 0.81);
+    const bottomRow = frame.sponsorSlots.filter((s) => s.box.y !== 0.81);
+    expect(topRow).toHaveLength(3);
+    expect(bottomRow).toHaveLength(2);
   });
 
-  it('gives the wide Accurova wordmark a full-width strip chip', () => {
+  it('lays strip sponsors out in the same compact 3-over-2 block', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-strip-frame')!;
-    const accurova = frame.sponsorSlots.find((s) => s.id === 'sponsor-accurova')!;
-    expect(accurova.box.width).toBeGreaterThanOrEqual(0.85);
-    const others = frame.sponsorSlots.filter((s) => s.id.startsWith('sponsor-') && s.id !== 'sponsor-accurova');
-    expect(others).toHaveLength(4);
-    expect(new Set(others.map((s) => s.box.width)).size).toBe(1);
-    expect(new Set(others.map((s) => s.box.height)).size).toBe(1);
+    const sponsors = frame.sponsorSlots.filter((s) => s.id.startsWith('sponsor-'));
+    expect(sponsors).toHaveLength(5);
+    expect(new Set(sponsors.map((s) => s.box.y)).size).toBe(2);
+    expect(new Set(sponsors.map((s) => s.box.height)).size).toBe(1);
+    // The block stays clear of the strip's side artwork.
+    for (const slot of sponsors) {
+      expect(slot.box.x).toBeGreaterThanOrEqual(0.06 - 0.001);
+      expect(slot.box.x + slot.box.width).toBeLessThanOrEqual(0.94 + 0.001);
+      expect(slot.box.y + slot.box.height).toBeLessThanOrEqual(0.928 + 0.001);
+    }
   });
 
   it('names the Peranakan Heritage Tour on the strip frame inside the safe zone', () => {

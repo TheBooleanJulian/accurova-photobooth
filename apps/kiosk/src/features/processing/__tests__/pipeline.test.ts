@@ -291,11 +291,12 @@ describe('runPipeline raw-photo fallback (segmentation failure)', () => {
     );
   });
 
-  it('retries compose with raw photos when composing cut-outs fails', async () => {
+  it('retries compose once, then falls back to raw photos when composing cut-outs keeps failing', async () => {
     const { deps } = setup();
     const render = vi
       .fn()
       .mockRejectedValueOnce(new Error('canvas lost'))
+      .mockRejectedValueOnce(new Error('canvas lost again'))
       .mockResolvedValue({ blob: finalBlob, width: 1080, height: 1920, report: {} } as ComposeResult);
     const result = await runPipeline(input, {
       ...deps,
@@ -305,8 +306,8 @@ describe('runPipeline raw-photo fallback (segmentation failure)', () => {
       enqueueDelivery: vi.fn(async () => ({ id: 'local-fb' })),
     });
     expect(result.fallbackRef).toBe('COMPOSE_FAILED');
-    expect(render).toHaveBeenCalledTimes(2);
-    expect(render.mock.calls[1]![0]).toMatchObject({ shots: [{ rawPhoto: rawDrawable }] });
+    expect(render).toHaveBeenCalledTimes(3);
+    expect(render.mock.calls[2]![0]).toMatchObject({ shots: [{ rawPhoto: rawDrawable }] });
   });
 
   it('falls back on the server path when the segmentation job fails', async () => {
