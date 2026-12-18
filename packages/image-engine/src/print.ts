@@ -12,8 +12,9 @@ export interface PrintSheetSpec {
   /** Copies side by side across the sheet. */
   copies: number;
   /**
-   * Kept clear on every side of each copy. Borderless photo printers trim a
-   * few millimetres off the paper edges; this keeps the artwork inside.
+   * Kept clear around the block of copies on every side. Borderless photo
+   * printers trim a few millimetres off the paper edges; this keeps the
+   * artwork inside. Copies sit edge to edge with no spacer between them.
    */
   safeMarginMm: number;
 }
@@ -32,18 +33,25 @@ export function printSheetLayout(image: Size, spec: PrintSheetSpec): PrintSheetL
   if (!(spec.copies >= 1)) throw new Error('A print sheet needs at least one copy');
   const sheet = { width: mmToPx(spec.widthMm, spec.dpi), height: mmToPx(spec.heightMm, spec.dpi) };
   const margin = mmToPx(spec.safeMarginMm, spec.dpi);
-  const column = sheet.width / spec.copies;
+  // The copies tile as one block with no spacer between them, so a single
+  // straight cut along the shared edge separates them. The safe margin
+  // applies around the block only: top and bottom keep at least
+  // safeMarginMm of clear paper (more when the block is width-limited).
+  const usable = {
+    x: margin,
+    y: margin,
+    width: sheet.width - margin * 2,
+    height: sheet.height - margin * 2,
+  };
+  const block = fitContain({ width: image.width * spec.copies, height: image.height }, usable);
+  const slotWidth = block.width / spec.copies;
   const slots: Rect[] = [];
   const cutLines: number[] = [];
   for (let i = 0; i < spec.copies; i++) {
-    const box = {
-      x: i * column + margin,
-      y: margin,
-      width: column - margin * 2,
-      height: sheet.height - margin * 2,
-    };
-    slots.push(fitContain(image, box));
-    if (i > 0) cutLines.push(Math.round(i * column));
+    const x = Math.round(block.x + i * slotWidth);
+    const width = Math.round(block.x + (i + 1) * slotWidth) - x;
+    slots.push({ x, y: block.y, width, height: block.height });
+    if (i > 0) cutLines.push(x);
   }
   return { sheet, slots, cutLines };
 }
