@@ -1,5 +1,5 @@
 import type { TemplateConfig } from '@accurova/template-engine';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Translate } from '../../features/i18n/strings';
 import { printCopiesForFrame, sheetsLabelKey, usePrint } from '../../features/print/usePrint';
 import { ShareButton } from './ShareButton';
@@ -22,11 +22,14 @@ export function PrintControl({
   frameId,
   t,
   photo,
+  onSheetReady,
 }: {
   template: TemplateConfig;
   frameId: string | null | undefined;
   t: Translate;
   photo: Blob | (() => Promise<Blob>);
+  /** Fires with each freshly prepared sheet JPEG (the soft-copy vault stores it). */
+  onSheetReady?: (sheet: Blob) => void;
 }) {
   const printer = usePrint(template, frameId);
   const [sheets, setSheets] = useState(1);
@@ -37,6 +40,14 @@ export function PrintControl({
   useEffect(() => {
     void prepare(photo, sheets);
   }, [prepare, photo, sheets]);
+
+  const reportedSheet = useRef<Blob | null>(null);
+  useEffect(() => {
+    if (printer.sheet && printer.sheet !== reportedSheet.current) {
+      reportedSheet.current = printer.sheet;
+      onSheetReady?.(printer.sheet);
+    }
+  }, [printer.sheet, onSheetReady]);
 
   if (!printer.available) return null;
   const perSheet = printCopiesForFrame(template, frameId);
@@ -83,6 +94,22 @@ export function PrintControl({
         {printer.preparing ? t('print.preparing') : t('print.button')}
       </KioskButton>
       <p className="max-w-md text-center text-sm leading-snug opacity-70">{t('print.hint')}</p>
+      {printer.pdfUrl && (
+        <>
+          {/* Full-size, header-free route: the exact 100×148mm PDF saved to
+              Files, printed via Share → Print. The one-tap AirPrint above
+              stays the guest path; Safari's print adds header/footer bands
+              and a scale calibration this route avoids entirely. */}
+          <a
+            href={printer.pdfUrl}
+            download="accurova-photobooth-print.pdf"
+            className="grid min-h-12 min-w-56 place-items-center rounded-full border-2 border-[var(--k-primary)] px-8 text-lg font-semibold text-[var(--k-primary)]"
+          >
+            {t('print.fullSizePdf')}
+          </a>
+          <p className="max-w-md text-center text-sm leading-snug opacity-70">{t('print.fullSizeHint')}</p>
+        </>
+      )}
       <button
         type="button"
         className="min-h-11 text-base text-[var(--k-primary)] underline underline-offset-4"

@@ -9,9 +9,10 @@ import {
 } from '../../features/delivery/deliveryState';
 import { deliveryQueue } from '../../features/delivery/uploadQueue';
 import { useDeliveryStatus } from '../../features/delivery/useUploadQueue';
-import { PipelineError, runPipeline, type PipelineStep } from '../../features/processing/pipeline';
+import { fallbackSessionError, runPipeline, type PipelineStep } from '../../features/processing/pipeline';
 import type { SessionError } from '../../features/session/sessionMachine';
 import { ON_DEVICE, cutout } from '../../features/segmentation/onDevice';
+import { downloadSoftCopy, photoStore, softCopyStem, triggerDownload } from '../../features/storage/photoStore';
 import { ApiError, api } from '../../services/api';
 import { playSuccess } from '../../features/sound/sfx';
 import { PrintControl } from './PrintControl';
@@ -140,9 +141,34 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
         segmentLocally: ON_DEVICE ? cutout : undefined,
         // Delivery is queued, never a gate: the photo is persisted here and
         // the result screen (with Print) opens as soon as it is composed.
+        // The soft-copy vault write rides along: photo + thumbnail land in
+        // IndexedDB under the same id, so the soft copy survives even if
+        // the upload never does. Either store succeeding is enough to
+        // proceed; both failing surfaces as STORAGE_FAILED downstream.
         enqueueDelivery: async (input) => {
-          const record = await deliveryQueue.enqueue(input);
-          return { id: record.id };
+          const id =
+            typeof crypto !== 'undefined' && 'randomUUID' in crypto
+              ? crypto.randomUUID()
+              : `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+          let vaulted = false;
+          try {
+            await photoStore.savePhoto({
+              id,
+              templateId: input.templateId,
+              frameId: input.frameId,
+              photo: input.blob,
+            });
+            vaulted = true;
+          } catch {
+            // The queue write below may still land; the result screen warns.
+          }
+          try {
+            const record = await deliveryQueue.enqueue({ ...input, id });
+            return { id: record.id };
+          } catch (error) {
+            if (vaulted) return { id };
+            throw error;
+          }
         },
       },
     )
@@ -151,24 +177,25 @@ export function ProcessingStage({ ctx, capture, captures, onFinal }: ProcessingP
         // A fallback photo (background removal failed) is a normal result;
         // the ref is for support logs, not the guest.
         if (result.fallbackRef) console.info(`photobooth fallback compose: ${result.fallbackRef}`);
+        if (result.storageRef) console.warn(`photobooth storage warning: ${result.storageRef}`);
         onFinal(result.final.blob);
-        if (result.delivery) {
-          send({ type: 'DELIVERED', token: result.delivery.token, expiresAt: result.delivery.expiresAt });
-        } else if (result.localDeliveryId) {
-          send({ type: 'COMPOSED', localDeliveryId: result.localDeliveryId, sessionId: result.sessionId });
+        // The photo is composed and persisted by now; a hiccup handing the
+        // result to the session machine must not turn success into an error.
+        try {
+          if (result.delivery) {
+            send({ type: 'DELIVERED', token: result.delivery.token, expiresAt: result.delivery.expiresAt });
+          } else if (result.localDeliveryId) {
+            send({ type: 'COMPOSED', localDeliveryId: result.localDeliveryId, sessionId: result.sessionId });
+          }
+        } catch (error) {
+          console.error('photobooth result handoff failed', error);
         }
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || (error instanceof ApiError && error.code === 'aborted')) return;
-        // Duck-typed as well as instanceof: a PipelineError from a second
-        // module instance must still surface its ref, not UNEXPECTED.
-        const shaped = error as { sessionError?: SessionError } | null;
-        const sessionError =
-          error instanceof PipelineError
-            ? error.sessionError
-            : shaped?.sessionError
-              ? shaped.sessionError
-              : ({ code: 'processing', retryable: true, retake: false, ref: 'UNEXPECTED' } as const);
+        // Distinct refs per cause (NETWORK, TIMEOUT, DECODE_FAILED,
+        // STORAGE_FAILED…) instead of collapsing everything to UNEXPECTED.
+        const sessionError: SessionError = fallbackSessionError(error);
         if (sessionError.ref === 'UNEXPECTED') console.error('photobooth pipeline failed unexpectedly', error);
         send({ type: 'FAILED', error: sessionError });
       });
@@ -215,6 +242,11 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
   const { template, t, session, send } = ctx;
   const token = session.delivery?.token ?? '';
   const [autoSaved, setAutoSaved] = useState(false);
+  /** The prepared print sheet, vaulted for the soft-copy save. */
+  const [sheetBlob, setSheetBlob] = useState<Blob | null>(null);
+  /** The vault could not store this photo: warn loudly, save from memory. */
+  const [vaultMissing, setVaultMissing] = useState(false);
+  const [savedSoftCopy, setSavedSoftCopy] = useState(false);
   // Offline-aware result: in SELPHY Direct mode the tablet has no internet,
   // so the QR cannot arrive until the booth reconnects. Lead with Print and
   // Share then, and say so plainly instead of implying the link is moments away.
@@ -290,31 +322,81 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
     return () => URL.revokeObjectURL(objectUrl);
   }, [finalImage]);
 
-  // Keep a copy on the tablet: iOS web cannot write silently to Photos, so
-  // the composed JPEG downloads once to Files/Downloads as soon as it is
-  // ready, and Share → Save Image (one tap, below) covers Photos. Guarded
-  // per delivery so reloads and re-renders never download twice.
+  // Keep a soft copy on the tablet, offline-first: the composed photo (and
+  // the print sheet once prepared) download to Files/Downloads. The vault
+  // records what was saved, so reloads never download twice; when the
+  // vault itself failed, the download happens from memory and the warning
+  // below stays visible. Share → Save Image (one tap) covers Photos.
+  const saveSoftCopy = useCallback(async () => {
+    const id = session.localDeliveryId;
+    if (id) {
+      const stored = await photoStore.getPhoto(id).catch(() => null);
+      if (stored) {
+        const result = await downloadSoftCopy(photoStore, id);
+        if (result.photo) {
+          setAutoSaved(true);
+          setSavedSoftCopy(true);
+          return;
+        }
+      }
+    }
+    // Vault miss (or delivered inline): save from what this screen holds.
+    if (!finalImage) return;
+    const stem = softCopyStem(Date.now());
+    triggerDownload(finalImage, `${stem}-photo.jpg`);
+    if (sheetBlob) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      triggerDownload(sheetBlob, `${stem}-sheet.jpg`);
+    }
+    setAutoSaved(true);
+    setSavedSoftCopy(true);
+  }, [session.localDeliveryId, finalImage, sheetBlob]);
+
   useEffect(() => {
     if (!finalImage) return;
-    const key = session.localDeliveryId ?? (token || null);
+    const id = session.localDeliveryId;
+    // Composed but neither delivered nor queued: persistence failed and
+    // this screen holds the only copy. Warn, and save from memory.
+    if (!id && !token) setVaultMissing(true);
+    const key = id ?? (token || null);
     if (!key || savedForRef.current === key) return;
     savedForRef.current = key;
-    try {
-      if (sessionStorage.getItem(`pb-autosave:${key}`)) return;
-      sessionStorage.setItem(`pb-autosave:${key}`, '1');
-    } catch {
-      // Storage unavailable: the ref guard still prevents repeats this mount.
-    }
-    const url = URL.createObjectURL(finalImage);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'photobooth-photo.jpg';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-    setAutoSaved(true);
-  }, [finalImage, session.localDeliveryId, token]);
+    void (async () => {
+      if (id) {
+        const stored = await photoStore.getPhoto(id).catch(() => null);
+        if (!stored) {
+          setVaultMissing(true);
+        } else if (stored.meta.savedPhotoAt) {
+          setAutoSaved(true);
+          setSavedSoftCopy(true);
+          return;
+        }
+      }
+      await saveSoftCopy();
+    })();
+  }, [finalImage, session.localDeliveryId, token, saveSoftCopy]);
+
+  // The sheet joins the vault (and the downloads) as soon as it is prepared.
+  const onSheetReady = useCallback(
+    (sheet: Blob) => {
+      setSheetBlob(sheet);
+      const id = session.localDeliveryId;
+      if (!id) return;
+      void (async () => {
+        try {
+          await photoStore.attachSheet(id, sheet);
+          const stored = await photoStore.getPhoto(id).catch(() => null);
+          if (stored && stored.meta.savedPhotoAt && !stored.meta.savedSheetAt) {
+            triggerDownload(sheet, `${softCopyStem(stored.meta.createdAt)}-sheet.jpg`);
+            await photoStore.markSaved(id, 'sheet');
+          }
+        } catch {
+          setVaultMissing(true);
+        }
+      })();
+    },
+    [session.localDeliveryId],
+  );
 
   // Stable identity so PrintControl's prepare-ahead effect does not refire.
   const remotePhoto = useCallback(async () => (await fetch(api.downloadUrl(token))).blob(), [token]);
@@ -365,7 +447,18 @@ export function ResultStage({ ctx, finalImage }: { ctx: KioskContext; finalImage
             frameId={session.frameId ?? template.defaultFrameId}
             t={t}
             photo={finalImage ?? remotePhoto}
+            onSheetReady={onSheetReady}
           />
+        )}
+        {finalImage && (
+          <KioskButton variant="secondary" onClick={() => void saveSoftCopy()}>
+            {savedSoftCopy ? t('result.savedSoftCopy') : t('result.saveSoftCopy')}
+          </KioskButton>
+        )}
+        {vaultMissing && (
+          <p role="alert" className="max-w-xl text-center text-lg leading-snug font-semibold text-[var(--k-primary)]">
+            {t('result.storageWarning')}
+          </p>
         )}
         <ShareButton blob={finalImage} t={t} />
         {autoSaved && <p className="max-w-xl text-base leading-snug opacity-75">{t('result.savedNote')}</p>}

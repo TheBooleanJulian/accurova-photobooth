@@ -99,5 +99,16 @@
   "history.noLink": "下载链接还在发送中，您可以先打印或分享。",
   "result.uploadQueued": "正在准备您的下载链接…您可以先打印——二维码稍后会出现在这里。",
   "result.offlineNote": "目前没有网络——请在这里打印或分享照片。拍照亭重新联网后，下载链接会出现在“最近照片”中。",
-  "welcome.tour": "娘惹文化之旅"
+  "welcome.tour": "娘惹文化之旅",
+  "result.saveSoftCopy": "保存电子照片",
+  "result.savedSoftCopy": "电子照片已保存 ✓",
+  "result.storageWarning": "照片未能存入平板 — 请立即点“保存电子照片”，以免丢失。",
+  "history.save": "保存电子照片",
+  "history.saved": "已保存到此设备 ✓",
+  "history.notSaved": "尚未保存",
+  "history.saveAll": "全部保存",
+  "history.retryUpload": "重试上传",
+  "history.saving": "保存中…",
+  "print.fullSizePdf": "全尺寸打印 (PDF)",
+  "print.fullSizeHint": "精确 100×148mm、无浏览器页眉页脚：保存 PDF 后，在“文件”→“共享”→“打印”中打印。"
 }
