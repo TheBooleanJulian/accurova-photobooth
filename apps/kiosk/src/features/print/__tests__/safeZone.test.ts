@@ -82,13 +82,15 @@ describe('template print safe zone', () => {
   });
 
   it('keeps the standard frame artwork itself inside the safe zone', () => {
-    // 52px of 1920 = 4.0mm of 148mm: the top tile band, credit text and the
-    // sponsor chip grid (rows ending at y1868) sit inside it.
-    expect(standardSvg).toContain('y="52"');
-    expect(standardSvg).toContain('y="1500"');
-    expect(standardSvg).toContain('M44 228H1036V1440');
-    expect(standardSvg).toContain('translate(361.5 56)');
-    expect(standardSvg).toContain('PERANAKAN HERITAGE TOUR');
+    // Frame 1.5.0 carries the strip's Peranakan top/bottom graphics as
+    // embedded bands; the photo window hole and its border sit at x44
+    // (3.4mm in canvas terms, inside the safe zone once the 9:16 card is
+    // padded to 100:148), and the window stays clear of the bands.
+    expect(standardSvg).toContain('viewBox="0 0 1080 1920"');
+    expect(standardSvg).toContain('<rect x="44" y="690" width="992" height="586"');
+    expect(standardSvg).toContain('data:image/jpeg;base64,');
+    const frame = template.frames.find((f) => f.id === 'lrdt-standard-frame')!;
+    expect((frame as { photoWindow?: unknown }).photoWindow).toEqual({ x: 0.0407, y: 0.3594, width: 0.9185, height: 0.3052 });
   });
 
   // Sponsor legibility: Julian's 18 Dec direction is a single 1x5 row of
@@ -131,7 +133,7 @@ describe('template print safe zone', () => {
 
   it('prints every standard-frame sponsor logo at least 5mm tall', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-standard-frame')!;
-    for (const slot of frame.sponsorSlots) {
+    for (const slot of frame.sponsorSlots.filter((s) => s.id.startsWith('sponsor-'))) {
       const mm = printedLogoMm(slot.box, { width: 1080, height: 1920 }, { width: 1467, height: 2172 }, 1, LOGO_ASPECTS[slot.id]!, (slot as { chip?: boolean }).chip ?? true);
       expect(mm, `${slot.id} prints ${mm.toFixed(1)}mm tall`).toBeGreaterThanOrEqual(MIN_LOGO_MM.standard);
     }
@@ -147,10 +149,13 @@ describe('template print safe zone', () => {
 
   it('lays standard sponsors out in one 1x5 row in the frame blank area, no block', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-standard-frame')!;
-    // One row (92% wide) sitting in the frame's blank lower area; slots opt
-    // out of the sponsor block so no panel covers frame graphics.
-    const box = { x: 0.04, y: 0.88, width: 0.9201, height: 0.058 };
-    for (const slot of frame.sponsorSlots) {
+    // One row (92% wide) inside the standard frame's bottom cartouche (the
+    // strip graphics copied over in frame 1.5.0); slots opt out of the
+    // sponsor block so no panel covers frame graphics.
+    const box = { x: 0.04, y: 0.9089, width: 0.9201, height: 0.0417 };
+    const sponsors = frame.sponsorSlots.filter((s) => s.id.startsWith('sponsor-'));
+    expect(sponsors).toHaveLength(5);
+    for (const slot of sponsors) {
       expect(slot.box.x).toBeGreaterThanOrEqual(box.x - 0.001);
       expect(slot.box.y).toBeGreaterThanOrEqual(box.y - 0.001);
       expect(slot.box.x + slot.box.width).toBeLessThanOrEqual(box.x + box.width + 0.001);
@@ -159,19 +164,19 @@ describe('template print safe zone', () => {
     // The one block is drawn by the compositor as the union of the chipped
     // slots; the slots must tile that union exactly (no frame art between).
     const union = {
-      x: Math.min(...frame.sponsorSlots.map((s) => s.box.x)),
-      y: Math.min(...frame.sponsorSlots.map((s) => s.box.y)),
-      right: Math.max(...frame.sponsorSlots.map((s) => s.box.x + s.box.width)),
-      bottom: Math.max(...frame.sponsorSlots.map((s) => s.box.y + s.box.height)),
+      x: Math.min(...sponsors.map((s) => s.box.x)),
+      y: Math.min(...sponsors.map((s) => s.box.y)),
+      right: Math.max(...sponsors.map((s) => s.box.x + s.box.width)),
+      bottom: Math.max(...sponsors.map((s) => s.box.y + s.box.height)),
     };
     expect(union.x).toBeCloseTo(box.x, 3);
     expect(union.y).toBeCloseTo(box.y, 3);
     expect(union.right).toBeCloseTo(box.x + box.width, 3);
     expect(union.bottom).toBeCloseTo(box.y + box.height, 3);
     // One row of five, left to right, one shared row height.
-    expect(new Set(frame.sponsorSlots.map((s) => s.box.y)).size).toBe(1);
-    expect(new Set(frame.sponsorSlots.map((s) => s.box.height)).size).toBe(1);
-    const ordered = [...frame.sponsorSlots].sort((a, b) => a.box.x - b.box.x).map((s) => s.id);
+    expect(new Set(sponsors.map((s) => s.box.y)).size).toBe(1);
+    expect(new Set(sponsors.map((s) => s.box.height)).size).toBe(1);
+    const ordered = [...sponsors].sort((a, b) => a.box.x - b.box.x).map((s) => s.id);
     expect(ordered).toEqual([
       'sponsor-accurova',
       'sponsor-royal-wings-travel',
@@ -201,9 +206,11 @@ describe('template print safe zone', () => {
     const frame = template.frames.find((f) => f.id === 'lrdt-strip-frame')!;
     const subtitle = frame.sponsorSlots.find((s) => s.id === 'tour-subtitle')!;
     expect(subtitle.asset).toBe('branding/peranakan-tour-subtitle.svg');
-    // Subtitle sits beneath the header logo and above the first photo window.
-    expect(subtitle.box.y).toBeGreaterThan(0.12);
-    expect(subtitle.box.y + subtitle.box.height).toBeLessThan(0.1773);
+    // Subtitle sits beneath the header logo and clears the hibiscus graphic
+    // baked into the strip frame (petals span y292-373 of 2172 = 0.1344+).
+    const logo = frame.sponsorSlots.find((s) => s.id === 'lrdt-logo')!;
+    expect(subtitle.box.y).toBeGreaterThanOrEqual(logo.box.y + logo.box.height);
+    expect(subtitle.box.y + subtitle.box.height).toBeLessThanOrEqual(0.1344);
     // Printed cap height stays legible: slot height through the sheet layout.
     const { sheet, slots } = printSheetLayout(
       { width: 724, height: 2172 },

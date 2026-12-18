@@ -35,11 +35,12 @@ const svg = (inner: string, attrs = 'viewBox="0 0 1080 1920"') =>
   `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ${attrs}>${inner}</svg>`;
 
 describe('validateSvg', () => {
-  it('accepts the shipped placeholder frame and warns about live text', () => {
+  it('accepts the shipped standard frame (embedded graphic bands, no live text)', () => {
     const result = validateSvg(frameSvg);
     expect(result.errors).toEqual([]);
     expect(result.size).toEqual({ width: 1080, height: 1920 });
-    expect(result.warnings.join()).toMatch(/live text/);
+    // Frame 1.5.0 bakes no text: logo and subtitle are engine-drawn slots.
+    expect(result.warnings.join()).not.toMatch(/live text/);
   });
 
   it.each([
@@ -174,7 +175,7 @@ function engine(over: Partial<ConstructorParameters<typeof FrameEngine>[1]> = {}
 describe('FrameEngine (simulated assets)', () => {
   it('loads the frame, its pixel window and its sponsor slots', async () => {
     const loaded = await engine().load(frame, output);
-    expect(loaded.window).toEqual({ x: 44, y: 228, width: 992, height: 1212 });
+    expect(loaded.window).toEqual({ x: 44, y: 690, width: 992, height: 586 });
     expect(loaded.sponsors.map((s) => [s.id, s.align, s.box.x])).toEqual([
       ['sponsor-primary', 'left', 90],
       ['sponsor-secondary', 'right', 650],
