@@ -4,7 +4,7 @@ import type { BackgroundConfig, TemplateConfig } from '@accurova/template-engine
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../services/api';
 import type { LoadedFrame } from '../../frames/FrameEngine';
-import { PipelineError, runPipeline, type PipelineDeps, type PipelineStep } from '../pipeline';
+import { runPipeline, type PipelineDeps, type PipelineStep } from '../pipeline';
 
 const template = { id: 'little-red-dot-tours' } as TemplateConfig;
 const background = { id: 'marina-bay-sands' } as BackgroundConfig;
@@ -99,12 +99,16 @@ describe('runPipeline (simulated services)', () => {
     expect((deps.sleep as ReturnType<typeof vi.fn>).mock.calls).toEqual([[500], [1000]]);
   });
 
-  it('gives up after the configured attempts and says it is retryable', async () => {
+  it('falls back to the raw photo when the network never answers', async () => {
     const { deps } = setup({ createSession: vi.fn().mockRejectedValue(network()) });
-    const error = await runPipeline(input, { ...deps, attempts: 2 }).catch((e: PipelineError) => e);
-    expect(error).toBeInstanceOf(PipelineError);
-    expect(error).toMatchObject({ step: 'session', sessionError: { code: 'network', retryable: true, retake: false } });
+    const result = await runPipeline(input, { ...deps, attempts: 2 });
     expect(deps.api.createSession).toHaveBeenCalledTimes(2);
+    expect(result.fallbackRef).toBe('NETWORK');
+    expect(result.final.blob).toBe(finalBlob);
+    // No session ever existed and no queue is wired: warn, do not dead-end.
+    expect(result.delivery).toBeNull();
+    expect(result.localDeliveryId).toBeNull();
+    expect(result.storageRef).toBe('NOT_CONFIGURED');
   });
 
   it.each([
@@ -119,19 +123,18 @@ describe('runPipeline (simulated services)', () => {
     expect(deps.render).toHaveBeenCalledWith(expect.objectContaining({ shots: [expect.objectContaining({ rawPhoto: expect.anything() })] }));
   });
 
-  it('still maps a kiosk-side wait timeout to a retryable segment failure', async () => {
+  it('falls back to the raw photo on a kiosk-side wait timeout, ref TIMEOUT', async () => {
     const { deps } = setup({ waitForJob: vi.fn().mockRejectedValue(new ApiError('timeout', 'x')) });
-    await expect(runPipeline(input, deps)).rejects.toMatchObject({
-      step: 'segment',
-      sessionError: { code: 'timeout', retryable: true, retake: false, ref: 'SEG_TIMEOUT' },
-    });
+    const result = await runPipeline(input, deps);
+    expect(result.fallbackRef).toBe('TIMEOUT');
+    expect(result.final.blob).toBe(finalBlob);
   });
 
-  it('reports an unconfigured service as not retryable and a rejected image as a retake', async () => {
+  it('falls back to the raw photo when the service is unconfigured, and reports a rejected image as a retake', async () => {
     const unconfigured = setup({ startProcessing: vi.fn().mockRejectedValue(http(503)) });
-    await expect(runPipeline(input, unconfigured.deps)).rejects.toMatchObject({
-      sessionError: { code: 'not-configured', retryable: false },
-    });
+    const fallback = await runPipeline(input, unconfigured.deps);
+    expect(fallback.fallbackRef).toBe('NOT_CONFIGURED');
+    expect(fallback.final.blob).toBe(finalBlob);
     expect(unconfigured.api.startProcessing).toHaveBeenCalledTimes(1); // 503 is not retried
 
     const rejected = setup({ uploadCapture: vi.fn().mockRejectedValue(http(415)) });
@@ -210,13 +213,24 @@ describe('runPipeline with queued delivery (offline printing)', () => {
     expect(api.uploadResult).not.toHaveBeenCalled();
   });
 
-  it('still fails the pipeline when the photo cannot be persisted for delivery', async () => {
+  it('still shows the photo when it cannot be persisted, flagging STORAGE_FAILED', async () => {
     const { deps } = setup();
     const enqueueDelivery = vi.fn().mockRejectedValue(new Error('storage full'));
-    await expect(runPipeline(input, { ...deps, segmentLocally, enqueueDelivery })).rejects.toMatchObject({
-      step: 'deliver',
-      sessionError: { code: 'delivery', retryable: true },
-    });
+    const result = await runPipeline(input, { ...deps, segmentLocally, enqueueDelivery });
+    expect(result.final.blob).toBe(finalBlob);
+    expect(result.localDeliveryId).toBeNull();
+    expect(result.storageRef).toBe('STORAGE_FAILED');
+  });
+
+  it('queues the raw-photo fallback when the upload step loses the network', async () => {
+    const { deps } = setup({ uploadCapture: vi.fn().mockRejectedValue(network()) });
+    const enqueueDelivery = vi.fn(async () => ({ id: 'local-net' }));
+    const result = await runPipeline(input, { ...deps, enqueueDelivery });
+    expect(result.fallbackRef).toBe('NETWORK');
+    expect(result.localDeliveryId).toBe('local-net');
+    expect(enqueueDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({ serverSessionId: 's1', blob: finalBlob }),
+    );
   });
 });
 

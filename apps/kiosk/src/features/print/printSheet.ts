@@ -78,9 +78,79 @@ export const PRINT_PAGE_CLASS = 'photobooth-print-page';
  * sheet's built-in 4mm safe margins absorb the shrink and strip
  * centre-cut adjacency is scale-invariant. The print root is absolutely
  * positioned at the page origin so no app-root height can add pages, and
- * every other body child is display:none.
+ * every other body child is display:none. v4 keeps the width-driven,
+ * fragmentation-safe shape and adds the Safari/CP1500 scale calibration
+ * below: the width percentage grows past 100% of the printable width
+ * (centred with a negative margin), still with no viewport units and no
+ * fixed heights anywhere.
  */
+/**
+ * Safari/CP1500 Postcard print calibration (field-measured 18 Dec 2026).
+ * iOS Safari maps CSS width:100% to the printer printable width, not the
+ * 100mm paper, and reserves ~8mm header / footer bands (URL, date,
+ * "Page 1 of 1") that CSS cannot suppress. The v3 99.5% width therefore
+ * printed the sheet well under paper size — strips ~38mm instead of the
+ * intended 46mm, implying a printable width of ~84mm (8mm side margins).
+ *
+ * The calibration scales the sheet up to fill the clear zone between the
+ * bands: target height = printable height (148 − 8 − 8 = 132mm) less the
+ * 0.5% rounding guard, width following the sheet's 100:148 aspect
+ * (≈88.7mm), centred horizontally (negative left margin) and vertically
+ * (padding-top) in the clear zone. Side overflow beyond the printable
+ * width is ~2.4mm per side — inside the sheet's 4mm safe margins — so
+ * even if iOS hard-clips web content at the printable rect (Blink does;
+ * iOS behaviour varies), only white safe margin is lost and strip content
+ * is never cropped. Headers/footers land on those same waste bands that
+ * are cut away; strip centre-cut adjacency is scale-invariant.
+ *
+ * Retune: print one sheet, measure the printed sheet width; adjust
+ * sideMarginMm/headerBandMm until the width is ≈88–89mm with the sponsor
+ * row unclipped. True 100×148mm with no headers needs the PDF route
+ * (Files → Share → Print), offered beside the Print button.
+ */
+export const PRINT_CALIBRATION = { sideMarginMm: 8, headerBandMm: 8, footerBandMm: 8 } as const;
+/** Nominal scale over the v3 99.5% width for CP1500 Postcard via Safari. */
+export const PRINT_SCALE = 1.06;
+
+export interface PrintCalibration {
+  widthPct: number;
+  marginLeftPct: number;
+  paddingTopPct: number;
+  scale: number;
+  sheetWidthMm: number;
+  sheetHeightMm: number;
+}
+
+/**
+ * Calibrated print geometry for a paper size, or null when the paper is
+ * not the CP1500 Postcard the calibration was measured on (other papers
+ * keep the plain 99.5% width-driven sizing).
+ */
+export function printCalibration(paper: { widthMm: number; heightMm: number }): PrintCalibration | null {
+  if (paper.widthMm !== 100 || paper.heightMm !== 148) return null;
+  const printableW = paper.widthMm - 2 * PRINT_CALIBRATION.sideMarginMm;
+  const printableH = paper.heightMm - PRINT_CALIBRATION.headerBandMm - PRINT_CALIBRATION.footerBandMm;
+  const sheetHeightMm = printableH * 0.995;
+  const sheetWidthMm = sheetHeightMm * (paper.widthMm / paper.heightMm);
+  const widthPct = (sheetWidthMm / printableW) * 100;
+  return {
+    widthPct,
+    marginLeftPct: (100 - widthPct) / 2,
+    paddingTopPct: (((printableH - sheetHeightMm) / 2) / printableW) * 100,
+    scale: widthPct / 99.5,
+    sheetWidthMm,
+    sheetHeightMm,
+  };
+}
+
+const pct = (n: number) => `${Math.round(n * 100) / 100}%`;
+
 export function buildPrintStyleText(paper: { widthMm: number; heightMm: number }): string {
+  const calibration = printCalibration(paper);
+  const imgRule = calibration
+    ? `width: ${pct(calibration.widthPct)}; height: auto; margin: 0 0 0 ${pct(calibration.marginLeftPct)};`
+    : 'width: 99.5%; height: auto; margin: 0 auto;';
+  const pagePadding = calibration ? ` padding-top: ${pct(calibration.paddingTopPct)};` : '';
   return `
     #${ROOT_ID} { display: none; }
     @media print {
@@ -88,9 +158,9 @@ export function buildPrintStyleText(paper: { widthMm: number; heightMm: number }
       html, body { margin: 0 !important; padding: 0 !important; height: auto !important; background: #fff !important; }
       body > *:not(#${ROOT_ID}) { display: none !important; }
       #${ROOT_ID} { display: block !important; position: absolute; top: 0; left: 0; width: 100%; margin: 0; padding: 0; font-size: 0; line-height: 0; }
-      #${ROOT_ID} .${PRINT_PAGE_CLASS} { margin: 0; padding: 0; break-inside: avoid; page-break-inside: avoid; }
+      #${ROOT_ID} .${PRINT_PAGE_CLASS} { margin: 0; padding: 0;${pagePadding} break-inside: avoid; page-break-inside: avoid; }
       #${ROOT_ID} .${PRINT_PAGE_CLASS}:not(:last-child) { break-after: page; page-break-after: always; }
-      #${ROOT_ID} img { display: block; width: 99.5%; height: auto; margin: 0 auto; padding: 0; border: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      #${ROOT_ID} img { display: block; ${imgRule} padding: 0; border: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }`;
 }
 

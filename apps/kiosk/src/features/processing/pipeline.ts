@@ -55,6 +55,12 @@ export interface PipelineResult {
    * normal path.
    */
   fallbackRef: string | null;
+  /**
+   * Set when the finished photo could not be persisted to the offline
+   * queue/vault (e.g. STORAGE_FAILED): the result still shows from memory,
+   * but the guest must be told to save the soft copy now.
+   */
+  storageRef: string | null;
 }
 
 type Api = Pick<
@@ -124,6 +130,8 @@ export function failureRef(error: unknown, step: PipelineStep): string {
     if (error.code === 'not-configured' || error.status === 503) return 'NOT_CONFIGURED';
     if (error.status === 413 || error.status === 415) return 'IMAGE_REFUSED';
   }
+  // Canvas/bitmap decode trouble on a memory-tight tablet.
+  if (typeof DOMException !== 'undefined' && error instanceof DOMException) return 'DECODE_FAILED';
   switch (step) {
     case 'session':
       return 'SESSION_FAILED';
@@ -132,8 +140,29 @@ export function failureRef(error: unknown, step: PipelineStep): string {
     case 'compose':
       return 'COMPOSE_FAILED';
     case 'deliver':
-      return 'DELIVER_FAILED';
+      return 'STORAGE_FAILED';
   }
+}
+
+/**
+ * Session error for a failure that escaped the pipeline's own wrapping
+ * (a throw in a callback, a decode DOMException, a storage refusal).
+ * Keeps refs distinct — NETWORK, TIMEOUT, DECODE_FAILED, STORAGE_FAILED —
+ * instead of collapsing everything to UNEXPECTED.
+ */
+export function fallbackSessionError(error: unknown): SessionError {
+  const shaped = error as { sessionError?: SessionError } | null;
+  if (error instanceof PipelineError) return error.sessionError;
+  if (shaped?.sessionError) return shaped.sessionError;
+  if (error instanceof ApiError) return toSessionError(error, 'segment');
+  if (typeof DOMException !== 'undefined' && error instanceof DOMException) {
+    return { code: 'processing', retryable: true, retake: false, ref: 'DECODE_FAILED' };
+  }
+  const name = (error as { name?: unknown } | null)?.name;
+  if (name === 'QuotaExceededError' || name === 'PhotoStoreError') {
+    return { code: 'delivery', retryable: true, retake: false, ref: 'STORAGE_FAILED' };
+  }
+  return { code: 'processing', retryable: true, retake: false, ref: 'UNEXPECTED' };
 }
 
 function toSessionError(error: unknown, step: PipelineStep): SessionError {
@@ -159,7 +188,10 @@ function toSessionError(error: unknown, step: PipelineStep): SessionError {
 }
 
 const transient = (error: unknown) =>
-  error instanceof ApiError && (error.code === 'network' || (error.status !== undefined && error.status >= 500 && error.status !== 503));
+  error instanceof ApiError &&
+  (error.code === 'network' ||
+    error.code === 'timeout' ||
+    (error.status !== undefined && error.status >= 500 && error.status !== 503));
 const sessionGone = (error: unknown) => error instanceof ApiError && error.status === 404;
 
 /**
@@ -207,23 +239,36 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
   const deliverFinal = async (
     serverSessionId: string | null,
     final: ComposeResult,
-  ): Promise<{ delivery: DeliveryResult | null; localDeliveryId: string | null }> => {
+  ): Promise<{ delivery: DeliveryResult | null; localDeliveryId: string | null; storageRef: string | null }> => {
     enter('deliver');
     if (deps.enqueueDelivery) {
-      const { id } = await deps.enqueueDelivery({
-        templateId: input.template.id,
-        serverSessionId,
-        blob: final.blob,
-        frameId: input.frame.config.id,
-      });
-      return { delivery: null, localDeliveryId: id };
+      try {
+        const { id } = await deps.enqueueDelivery({
+          templateId: input.template.id,
+          serverSessionId,
+          blob: final.blob,
+          frameId: input.frame.config.id,
+        });
+        return { delivery: null, localDeliveryId: id, storageRef: null };
+      } catch (error) {
+        // The photo is composed and printable from memory; persistence
+        // failing (quota, IndexedDB trouble) must not dead-end the guest.
+        // The result screen shows a save-now warning instead.
+        if (error instanceof ApiError && error.code === 'aborted') throw error;
+        return { delivery: null, localDeliveryId: null, storageRef: failureRef(error, 'deliver') };
+      }
     }
-    if (!serverSessionId) throw new ApiError('not-configured', 'No server session to deliver to.');
+    if (!serverSessionId) {
+      // No session and no queue (network fallback before any session
+      // existed): the photo still shows and prints; the result screen
+      // warns the guest to save the soft copy now.
+      return { delivery: null, localDeliveryId: null, storageRef: 'NOT_CONFIGURED' };
+    }
     // Upload the downscaled delivery copy; the print-resolution blob never
     // needs to cross the venue WiFi (see delivery/deliveryCopy).
     const upload = await makeDeliveryCopy(final.blob);
     const delivery = await retrying(() => deps.api.uploadResult(serverSessionId, upload));
-    return { delivery, localDeliveryId: null };
+    return { delivery, localDeliveryId: null, storageRef: null };
   };
 
   /** Races on-device segmentation against its budget; a stall becomes SEG_TIMEOUT. */
@@ -311,20 +356,20 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
     }
     const id: string = created;
     enter('upload');
-    // Upload a downscaled copy: the full-resolution capture is what stalls
-    // on a shaky hotspot, and segmentation returns the foreground at
-    // upload resolution either way (see uploadCopy).
-    const upload = await (deps.makeUploadCopy ?? makeUploadCopy)(input.capture);
-    await retrying(() => deps.api.uploadCapture(id, upload));
-    enter('segment');
     try {
+      // Upload a downscaled copy: the full-resolution capture is what stalls
+      // on a shaky hotspot, and segmentation returns the foreground at
+      // upload resolution either way (see uploadCopy).
+      const upload = await (deps.makeUploadCopy ?? makeUploadCopy)(input.capture);
+      await retrying(() => deps.api.uploadCapture(id, upload));
+      enter('segment');
       const started = await retrying(() => deps.api.startProcessing(id));
       input.onJob?.(started.jobId);
       const job = await deps.api.waitForJob(started.jobId, { signal: input.signal, timeoutMs: deps.jobTimeoutMs });
       const foreground = await retrying(() => deps.api.fetchForeground(job));
       return { id, job, foreground };
     } catch (error) {
-      // Tag the session so a segmentation fallback can still deliver to it.
+      // Tag the session so a fallback can still deliver to it.
       (error as { sessionId?: string }).sessionId = id;
       throw error;
     }
@@ -366,7 +411,7 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
       }
       enter('compose');
       const { final, fallbackRef: composedRef } = await renderShots(cuts, fallbackRef);
-      const { delivery, localDeliveryId } = await deliverFinal(sessionId, final);
+      const { delivery, localDeliveryId, storageRef } = await deliverFinal(sessionId, final);
       const first = cuts[0]!;
       const firstDrawable = 'foreground' in first ? first.foreground : first.rawPhoto;
       const job: JobView = {
@@ -382,7 +427,7 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
           'foreground' in first ? first.subjectBox : [0, 0, firstDrawable.width, firstDrawable.height],
         foregroundUrl: null,
       };
-      return { sessionId, delivery, localDeliveryId, final, job, fallbackRef: composedRef };
+      return { sessionId, delivery, localDeliveryId, final, job, fallbackRef: composedRef, storageRef };
     } catch (error) {
       if (error instanceof ApiError && error.code === 'aborted') throw error;
       throw new PipelineError(step, toSessionError(error, step), (error as Error).message ?? 'Processing failed');
@@ -397,13 +442,21 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
       // A session carried over a reload may have expired on the server: start a new one, once.
       if (input.sessionId && sessionGone(error)) {
         server = await serverSide(null);
-      } else if ((step as PipelineStep) === 'segment' && error instanceof ApiError && error.code === 'job-failed') {
-        // Server segmentation failed: compose the raw capture instead of
-        // dead-ending the guest, and deliver to the same session.
+      } else if (
+        (step === 'session' || step === 'upload' || step === 'segment') &&
+        error instanceof ApiError &&
+        (error.code === 'network' ||
+          error.code === 'timeout' ||
+          error.code === 'not-configured' ||
+          (error.status !== undefined && error.status >= 500))
+      ) {
+        // The network gave up (weak hotspot, service down): compose the raw
+        // capture on-device and queue delivery instead of dead-ending the
+        // guest. The photo prints now; the QR follows when the link recovers.
         const sessionId = (error as { sessionId?: string }).sessionId ?? input.sessionId ?? null;
         enter('compose');
-        const { final, fallbackRef } = await renderShots(await rawShots(), segmentRef(error));
-        const { delivery, localDeliveryId } = await deliverFinal(sessionId, final);
+        const { final, fallbackRef } = await renderShots(await rawShots(), failureRef(error, step));
+        const { delivery, localDeliveryId, storageRef } = await deliverFinal(sessionId, final);
         const job: JobView = {
           jobId: 'fallback',
           sessionId: sessionId ?? 'fallback-local',
@@ -416,7 +469,27 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
           subjectBox: [0, 0, final.width, final.height],
           foregroundUrl: null,
         };
-        return { sessionId, delivery, localDeliveryId, final, job, fallbackRef };
+        return { sessionId, delivery, localDeliveryId, final, job, fallbackRef, storageRef };
+      } else if ((step as PipelineStep) === 'segment' && error instanceof ApiError && error.code === 'job-failed') {
+        // Server segmentation failed: compose the raw capture instead of
+        // dead-ending the guest, and deliver to the same session.
+        const sessionId = (error as { sessionId?: string }).sessionId ?? input.sessionId ?? null;
+        enter('compose');
+        const { final, fallbackRef } = await renderShots(await rawShots(), segmentRef(error));
+        const { delivery, localDeliveryId, storageRef } = await deliverFinal(sessionId, final);
+        const job: JobView = {
+          jobId: 'fallback',
+          sessionId: sessionId ?? 'fallback-local',
+          status: 'done',
+          error: null,
+          attempts: 1,
+          provider: 'raw-fallback',
+          width: final.width,
+          height: final.height,
+          subjectBox: [0, 0, final.width, final.height],
+          foregroundUrl: null,
+        };
+        return { sessionId, delivery, localDeliveryId, final, job, fallbackRef, storageRef };
       } else {
         throw error;
       }
@@ -429,8 +502,8 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
       null,
     );
 
-    const { delivery, localDeliveryId } = await deliverFinal(server.id, final);
-    return { sessionId: server.id, delivery, localDeliveryId, final, job: server.job, fallbackRef };
+    const { delivery, localDeliveryId, storageRef } = await deliverFinal(server.id, final);
+    return { sessionId: server.id, delivery, localDeliveryId, final, job: server.job, fallbackRef, storageRef };
   } catch (error) {
     if (error instanceof ApiError && error.code === 'aborted') throw error;
     throw new PipelineError(step, toSessionError(error, step), (error as Error).message ?? 'Processing failed');

@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { deliveryLink, deliveryQrSvg } from '../../features/delivery/qr';
 import { deliveryQueue } from '../../features/delivery/uploadQueue';
 import { loadHistory, removeHistory } from '../../features/history/history';
 import { mergeRecentEntries, thumbnailSource, type RecentEntry } from '../../features/history/recentEntries';
 import { resolveRecentPhoto } from '../../features/history/recentPhoto';
+import {
+  downloadSoftCopy,
+  photoStore,
+  softCopyStem,
+  triggerDownload,
+  type PhotoMeta,
+} from '../../features/storage/photoStore';
 import { PrintControl } from './PrintControl';
 import { ShareButton } from './ShareButton';
 import { api } from '../../services/api';
@@ -11,8 +18,8 @@ import { KioskButton, Title, type KioskContext } from './ui';
 
 /** Closes itself after this long without a tap, so the kiosk never stays on someone's photo. */
 const IDLE_CLOSE_MS = 60_000;
-/** While open, refresh so a photo whose upload just landed gains its QR. */
-const REFRESH_MS = 4_000;
+/** While open, drain uploads aggressively and refresh so QRs land in view. */
+const REFRESH_MS = 5_000;
 
 function PlaceholderArt() {
   return (
@@ -41,6 +48,12 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
   const [localUrls, setLocalUrls] = useState<Record<string, string>>({});
   const [selectedBlob, setSelectedBlob] = useState<Blob | null>(null);
   const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
+  /** Soft-copy vault metadata by photo id (saved flags, sheet presence). */
+  const [metas, setMetas] = useState<Record<string, PhotoMeta>>({});
+  const [saving, setSaving] = useState(false);
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const thumbAttempts = useRef<Record<string, number>>({});
+  const thumbUrlIds = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const timer = setTimeout(onClose, IDLE_CLOSE_MS);
@@ -48,8 +61,32 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
   }, [touched, onClose]);
 
   const reload = useCallback(async () => {
-    const records = await deliveryQueue.list().catch(() => []);
-    setEntries(mergeRecentEntries(loadHistory(template.id), records, template.id));
+    const [records, vaultMetas] = await Promise.all([
+      deliveryQueue.list().catch(() => []),
+      photoStore.listMeta(template.id).catch(() => []),
+    ]);
+    const metaById: Record<string, PhotoMeta> = {};
+    for (const meta of vaultMetas) metaById[meta.id] = meta;
+    setMetas(metaById);
+    const merged = mergeRecentEntries(loadHistory(template.id), records, template.id);
+    // Vault-only photos (queue record pruned or never queued) still belong
+    // here: the soft copy is on the booth even without a download link.
+    const seen = new Set(merged.map((e) => e.key));
+    for (const meta of vaultMetas) {
+      if (seen.has(meta.id)) continue;
+      merged.push({
+        key: meta.id,
+        token: null,
+        localId: meta.id,
+        at: meta.createdAt,
+        frameId: meta.frameId,
+        status: 'failed',
+        hasLocal: true,
+        expiresAt: null,
+      });
+    }
+    merged.sort((a, b) => b.at - a.at);
+    setEntries(merged);
     setLocalUrls((previous) => {
       const map: Record<string, string> = {};
       for (const record of records) {
@@ -60,11 +97,35 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
       }
       return map;
     });
+    // Thumbnails from the vault's small stored copies: cheap to decode and
+    // rebuilt from bytes on every open, so they survive reloads/restarts.
+    const freshThumbs = vaultMetas.filter((meta) => !thumbUrlIds.current.has(meta.id));
+    if (freshThumbs.length > 0) {
+      const thumbUrls: Record<string, string> = {};
+      await Promise.all(
+        freshThumbs.map(async (meta) => {
+          const thumb = await photoStore.getThumb(meta.id).catch(() => null);
+          if (thumb) {
+            thumbUrls[meta.id] = URL.createObjectURL(thumb);
+            thumbUrlIds.current.add(meta.id);
+          }
+        }),
+      );
+      if (Object.keys(thumbUrls).length > 0) {
+        setLocalUrls((previous) => ({ ...previous, ...thumbUrls }));
+      }
+    }
   }, [template.id]);
 
   useEffect(() => {
     void reload();
-    const timer = setInterval(() => void reload(), REFRESH_MS);
+    // Staff are watching links land: drain without backoff while open.
+    const timer = setInterval(() => {
+      void deliveryQueue
+        .drain(api, { ignoreBackoff: true })
+        .catch(() => undefined)
+        .then(() => reload());
+    }, REFRESH_MS);
     return () => clearInterval(timer);
   }, [reload]);
 
@@ -93,6 +154,12 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
       setQr('');
     }
     void (async () => {
+      // Vault first: its bytes are rebuilt fresh and survive restarts.
+      if (selected.localId) {
+        const stored = await photoStore.getPhoto(selected.localId).catch(() => null);
+        if (cancelled) return;
+        if (stored) return setSelectedBlob(stored.photo);
+      }
       const local = selected.localId
         ? await deliveryQueue.get(selected.localId).catch(() => null)
         : selected.token
@@ -112,26 +179,111 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
     };
   }, [selected, template]);
 
-  const markBroken = (key: string) => setBroken((set) => new Set(set).add(key));
+  /** A thumbnail that failed to decode gets one rebuild from stored bytes. */
+  const markBroken = (entry: RecentEntry) => {
+    const attempts = (thumbAttempts.current[entry.key] ?? 0) + 1;
+    thumbAttempts.current[entry.key] = attempts;
+    if (attempts === 1 && entry.localId) {
+      const id = entry.localId;
+      void (async () => {
+        const stored = await photoStore.getPhoto(id).catch(() => null);
+        if (stored) {
+          thumbUrlIds.current.add(id);
+          setLocalUrls((previous) => ({ ...previous, [id]: URL.createObjectURL(stored.photo) }));
+          return;
+        }
+        setBroken((set) => new Set(set).add(entry.key));
+      })();
+      return;
+    }
+    setBroken((set) => new Set(set).add(entry.key));
+  };
 
   const removeEntry = async (entry: RecentEntry) => {
     if (entry.token) removeHistory(template.id, entry.token);
-    if (entry.localId) await deliveryQueue.remove(entry.localId).catch(() => undefined);
+    if (entry.localId) {
+      await deliveryQueue.remove(entry.localId).catch(() => undefined);
+      await photoStore.remove(entry.localId).catch(() => undefined);
+      thumbUrlIds.current.delete(entry.localId);
+    }
     if (selectedKey === entry.key) setSelectedKey(null);
     await reload();
   };
 
+  /** Downloads the soft copy (photo + print sheet) for one entry. */
+  const saveEntry = async (entry: RecentEntry) => {
+    if (!entry.localId) return;
+    setSaving(true);
+    try {
+      const result = await downloadSoftCopy(photoStore, entry.localId);
+      if (!result.photo) {
+        // Vault miss: the queue's blob still saves.
+        const record = await deliveryQueue.get(entry.localId).catch(() => null);
+        if (record) triggerDownload(record.blob, `${softCopyStem(entry.at)}-photo.jpg`);
+      }
+    } finally {
+      setSaving(false);
+      await reload();
+    }
+  };
+
+  const saveAll = async () => {
+    setSaving(true);
+    try {
+      for (const entry of entries) {
+        if (!entry.localId) continue;
+        const meta = metas[entry.localId];
+        if (meta?.savedPhotoAt && (!meta.hasSheet || meta.savedSheetAt)) continue;
+        await downloadSoftCopy(photoStore, entry.localId);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+    } finally {
+      setSaving(false);
+      await reload();
+    }
+  };
+
+  /** Immediate re-upload attempt for one photo, from vault bytes if needed. */
+  const retryUpload = async (entry: RecentEntry) => {
+    if (!entry.localId) return;
+    setRetrying(entry.key);
+    try {
+      const stored = await photoStore.getPhoto(entry.localId).catch(() => null);
+      const existing = await deliveryQueue.get(entry.localId).catch(() => null);
+      if (!existing && stored) {
+        await deliveryQueue.enqueue({
+          id: entry.localId,
+          templateId: template.id,
+          serverSessionId: null,
+          blob: stored.photo,
+          frameId: entry.frameId,
+        });
+      }
+      await deliveryQueue.retryNow(entry.localId, api, stored?.photo);
+    } catch {
+      // The record stays queued; the 5s drain here tries again.
+    } finally {
+      setRetrying(null);
+      await reload();
+    }
+  };
+
   const photoFor = useCallback(
-    (entry: RecentEntry) => () =>
-      entry.token
-        ? resolveRecentPhoto(entry.token, {
-            queue: deliveryQueue,
-            fetchRemote: async (token) => (await fetch(api.downloadUrl(token))).blob(),
-          })
-        : deliveryQueue.get(entry.localId ?? '').then((record) => {
-            if (!record) throw new Error('This photo is no longer on the booth');
-            return record.blob;
-          }),
+    (entry: RecentEntry) => async () => {
+      if (entry.localId) {
+        const stored = await photoStore.getPhoto(entry.localId).catch(() => null);
+        if (stored) return stored.photo;
+      }
+      if (entry.token) {
+        return resolveRecentPhoto(entry.token, {
+          queue: deliveryQueue,
+          fetchRemote: async (token) => (await fetch(api.downloadUrl(token))).blob(),
+        });
+      }
+      const record = await deliveryQueue.get(entry.localId ?? '');
+      if (!record) throw new Error('This photo is no longer on the booth');
+      return record.blob;
+    },
     [],
   );
   // Stable identity so PrintControl's prepare-ahead effect does not refire.
@@ -147,6 +299,13 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
       : entry.status === 'failed'
         ? t('history.failed')
         : null;
+
+  const savedLabel = (entry: RecentEntry) => {
+    if (!entry.localId) return null;
+    const meta = metas[entry.localId];
+    if (!meta) return null;
+    return meta.savedPhotoAt ? t('history.saved') : t('history.notSaved');
+  };
 
   const selectedThumb = selected ? thumbnailSource(selected, localUrls, (token) => api.downloadUrl(token), broken) : null;
 
@@ -169,7 +328,7 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
               src={selectedThumb?.url}
               alt=""
               className="max-h-full min-h-0 max-w-[55%] rounded-xl object-contain shadow-2xl"
-              onError={() => markBroken(selected.key)}
+              onError={() => markBroken(selected)}
             />
           )}
           <div className="flex max-w-[38%] min-h-0 flex-col items-center gap-4">
@@ -191,8 +350,30 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
                 frameId={selected.frameId ?? template.defaultFrameId}
                 t={t}
                 photo={selectedPhoto}
+                onSheetReady={(sheet) => {
+                  if (selected.localId) {
+                    void photoStore.attachSheet(selected.localId, sheet).then(() => reload());
+                  }
+                }}
               />
             )}
+            {selected.localId && (
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <KioskButton variant="secondary" disabled={saving} onClick={() => void saveEntry(selected)}>
+                  {saving ? t('history.saving') : t('history.save')}
+                </KioskButton>
+                {!selected.token && (
+                  <KioskButton
+                    variant="secondary"
+                    disabled={retrying === selected.key}
+                    onClick={() => void retryUpload(selected)}
+                  >
+                    {t('history.retryUpload')}
+                  </KioskButton>
+                )}
+              </div>
+            )}
+            {savedLabel(selected) && <p className="text-base opacity-75">{savedLabel(selected)}</p>}
             <ShareButton blob={selectedBlob} t={t} />
             <button
               type="button"
@@ -227,12 +408,13 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
                       alt=""
                       loading="lazy"
                       className="aspect-[1/2] w-full object-cover object-top"
-                      onError={() => markBroken(entry.key)}
+                      onError={() => markBroken(entry)}
                     />
                   )}
                   <span className="block py-2 text-base opacity-75">
                     {timeLabel(entry.at)}
                     {status && <span className="block text-sm text-[var(--k-primary)]">{status}</span>}
+                    {savedLabel(entry) && <span className="block text-sm">{savedLabel(entry)}</span>}
                   </span>
                 </button>
                 <button
@@ -250,6 +432,11 @@ export function HistoryPanel({ ctx, onClose }: { ctx: KioskContext; onClose: () 
       )}
 
       <div className="flex shrink-0 justify-center gap-5">
+        {!selected && entries.some((e) => e.localId) && (
+          <KioskButton variant="secondary" disabled={saving} onClick={() => void saveAll()}>
+            {saving ? t('history.saving') : t('history.saveAll')}
+          </KioskButton>
+        )}
         {selected && (
           <KioskButton variant="secondary" onClick={() => setSelectedKey(null)}>
             {t('history.back')}

@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../services/api';
-import { backoffMs, createDeliveryQueue, DELIVERED_KEEP_MS, memoryQueueStorage, type QueueApi } from '../uploadQueue';
+import {
+  backoffMs,
+  createDeliveryQueue,
+  DELIVERED_KEEP_MS,
+  deserializeRecord,
+  memoryQueueStorage,
+  serializeRecord,
+  type QueueApi,
+  type QueuedDelivery,
+} from '../uploadQueue';
 
 const blob = new Blob(['final'], { type: 'image/jpeg' });
 const delivery = {
@@ -44,7 +53,7 @@ describe('delivery queue', () => {
     const { queue, api } = setup();
     await queue.enqueue({ templateId: 'lrdt', serverSessionId: null, blob });
     const result = await queue.drain(api);
-    expect(api.createSession).toHaveBeenCalledWith('lrdt');
+    expect(api.createSession).toHaveBeenCalledWith('lrdt', 12_000);
     expect(api.uploadResult).toHaveBeenCalledWith('s1', blob);
     expect(result.pending).toBe(0);
     expect(result.delivered[0]).toMatchObject({ status: 'delivered', delivery: { token: 'tok' }, serverSessionId: 's1' });
@@ -184,5 +193,110 @@ describe('delivery queue', () => {
     await queue.drain(api);
     expect(api.uploadResult).toHaveBeenCalledWith('s1', copy);
     expect((await queue.get('legacy-1'))?.deliveryBlob).toBe(copy);
+  });
+
+  it('regenerates an oversized persisted delivery copy instead of re-uploading it', async () => {
+    // The 18 Dec wedge: a failed downscale persisted the full print blob as
+    // the "delivery copy", and every retry uploaded it against the timeout.
+    const printBlob = new Blob([new Uint8Array(900_000)], { type: 'image/jpeg' });
+    const storage = memoryQueueStorage();
+    storage.records.push({
+      id: 'wedged-1',
+      templateId: 'lrdt',
+      serverSessionId: 's1',
+      blob: printBlob,
+      deliveryBlob: printBlob,
+      frameId: null,
+      createdAt: 1,
+      attempts: 4,
+      nextAttemptAt: 0,
+      status: 'queued',
+      delivery: null,
+      lastError: 'timeout',
+    });
+    const small = new Blob([new Uint8Array(120_000)], { type: 'image/jpeg' });
+    const queue = createDeliveryQueue(storage, {
+      now: () => 5_000,
+      makeDeliveryCopy: async () => small,
+    });
+    const api: QueueApi = {
+      createSession: vi.fn<QueueApi['createSession']>(async () => ({ sessionId: 's1' }) as Awaited<ReturnType<QueueApi['createSession']>>),
+      uploadResult: vi.fn<QueueApi['uploadResult']>(async () => delivery),
+    };
+    await queue.drain(api);
+    expect(api.uploadResult).toHaveBeenCalledWith('s1', small);
+    expect((await queue.get('wedged-1'))?.status).toBe('delivered');
+  });
+
+  it('drains backoff records immediately when ignoreBackoff is set (Recent photos open)', async () => {
+    const { queue, api } = setup();
+    api.uploadResult = vi
+      .fn<QueueApi['uploadResult']>()
+      .mockRejectedValueOnce(new ApiError('network', 'offline'))
+      .mockResolvedValue(delivery);
+    const record = await queue.enqueue({ templateId: 'lrdt', serverSessionId: 's1', blob });
+    await queue.drain(api); // fails, backoff until +1000
+    expect(api.uploadResult).toHaveBeenCalledTimes(1);
+    const result = await queue.drain(api, { ignoreBackoff: true });
+    expect(api.uploadResult).toHaveBeenCalledTimes(2);
+    expect(result.delivered.map((r) => r.id)).toEqual([record.id]);
+  });
+
+  it('retryNow revives a failed record with a fresh smaller copy', async () => {
+    const printBlob = new Blob([new Uint8Array(900_000)], { type: 'image/jpeg' });
+    const small = new Blob([new Uint8Array(90_000)], { type: 'image/jpeg' });
+    const storage = memoryQueueStorage();
+    const queue = createDeliveryQueue(storage, {
+      now: () => 5_000,
+      newId: () => 'r1',
+      makeDeliveryCopy: async (_blob, options) => (options ? small : printBlob),
+    });
+    const api: QueueApi = {
+      createSession: vi.fn<QueueApi['createSession']>(async () => ({ sessionId: 's1' }) as Awaited<ReturnType<QueueApi['createSession']>>),
+      uploadResult: vi
+        .fn<QueueApi['uploadResult']>()
+        .mockRejectedValueOnce(new ApiError('http', 'too large', 413))
+        .mockResolvedValue(delivery),
+    };
+    const record = await queue.enqueue({ templateId: 'lrdt', serverSessionId: 's1', blob: printBlob });
+    await queue.drain(api);
+    expect((await queue.get(record.id))?.status).toBe('failed');
+    const revived = await queue.retryNow(record.id, api);
+    expect(revived?.status).toBe('delivered');
+    expect(api.uploadResult).toHaveBeenLastCalledWith('s1', small);
+  });
+
+  it('serializes records as bytes and rebuilds them, accepting legacy Blobs', async () => {
+    const record: QueuedDelivery = {
+      id: 's1-rec',
+      templateId: 'lrdt',
+      serverSessionId: 's1',
+      blob,
+      deliveryBlob: blob,
+      frameId: 'std',
+      createdAt: 1,
+      attempts: 0,
+      nextAttemptAt: 0,
+      status: 'queued',
+      delivery: null,
+      lastError: null,
+    };
+    const persisted = await serializeRecord(record);
+    expect(persisted.blob).not.toBeInstanceOf(Blob);
+    const rebuilt = deserializeRecord(persisted);
+    expect(rebuilt?.blob.size).toBe(blob.size);
+    expect(rebuilt?.blob.type).toBe('image/jpeg');
+    // Legacy shape: raw Blob persisted by older builds.
+    const legacy = deserializeRecord({ ...persisted, blob, deliveryBlob: undefined });
+    expect(legacy?.blob).toBe(blob);
+    expect(legacy?.deliveryBlob).toBeUndefined();
+    // Lost bytes can never deliver: dropped, not wedged.
+    expect(deserializeRecord({ ...persisted, blob: new Blob([]) })).toBeNull();
+  });
+
+  it('honours an explicit id so the queue and the soft-copy vault share one', async () => {
+    const { queue } = setup();
+    const record = await queue.enqueue({ id: 'shared-1', templateId: 'lrdt', serverSessionId: null, blob });
+    expect(record.id).toBe('shared-1');
   });
 });

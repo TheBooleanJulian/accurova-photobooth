@@ -31,6 +31,12 @@ export interface ApiOptions {
 
 /** Per-request ceiling; generous for a ≤1600px upload on weak venue Wi-Fi. */
 export const REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * Delivery uploads get a shorter leash (field fix v0.1.18): on a dying
+ * uplink a 30 s attempt mostly wastes half a minute before failing, while
+ * a 12 s attempt fails fast and the queue's next retry gets a fresh chance.
+ */
+export const DELIVERY_TIMEOUT_MS = 12_000;
 
 export interface WaitOptions {
   intervalMs?: number;
@@ -62,7 +68,7 @@ export class PhotoboothApi {
     return `${this.baseUrl}${path}`;
   }
 
-  private async request(path: string, init?: RequestInit): Promise<Response> {
+  private async request(path: string, init?: RequestInit, timeoutMs: number = REQUEST_TIMEOUT_MS): Promise<Response> {
     if (!this.configured) throw new ApiError('not-configured', 'The photobooth API address is not configured.');
     // A fetch on a dying network can hang for minutes; without a timeout it
     // wedges the delivery queue's serial lock and no later retry ever runs
@@ -72,7 +78,7 @@ export class PhotoboothApi {
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, REQUEST_TIMEOUT_MS);
+    }, timeoutMs);
     // Forward a caller-supplied abort (AbortSignal.any is too new for some iPads).
     const callerSignal = init?.signal;
     const forwardAbort = () => controller.abort();
@@ -104,16 +110,20 @@ export class PhotoboothApi {
     return response;
   }
 
-  private async json<T>(path: string, init?: RequestInit): Promise<T> {
-    return (await (await this.request(path, init)).json()) as T;
+  private async json<T>(path: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
+    return (await (await this.request(path, init, timeoutMs)).json()) as T;
   }
 
-  createSession(templateId: string): Promise<SessionView> {
-    return this.json('/api/session/create', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ templateId }),
-    });
+  createSession(templateId: string, timeoutMs?: number): Promise<SessionView> {
+    return this.json(
+      '/api/session/create',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templateId }),
+      },
+      timeoutMs,
+    );
   }
 
   /** Sends the original capture untouched. Calling again is a retake. */
@@ -160,12 +170,16 @@ export class PhotoboothApi {
   }
 
   /** Sends the finished photograph and receives its download token. Safe to retry. */
-  uploadResult(sessionId: string, image: Blob): Promise<DeliveryResult> {
-    return this.json(`/api/session/${sessionId}/result`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'image/jpeg' },
-      body: image,
-    });
+  uploadResult(sessionId: string, image: Blob, timeoutMs: number = DELIVERY_TIMEOUT_MS): Promise<DeliveryResult> {
+    return this.json(
+      `/api/session/${sessionId}/result`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/jpeg' },
+        body: image,
+      },
+      timeoutMs,
+    );
   }
 
   completeSession(sessionId: string): Promise<{ sessionId: string; status: 'complete' }> {

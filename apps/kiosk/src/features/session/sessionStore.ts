@@ -1,6 +1,7 @@
 import type { CaptureRecord } from '@accurova/shared-types';
 import { del, get, set } from 'idb-keyval';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { blobToStored, normalizeStoredBlob } from '../storage/blobStore';
 import {
   initialSession,
   resumeSession,
@@ -30,15 +31,27 @@ export function indexedDbPersistence(templateId: string): SessionPersistence {
   const imageKey = `photobooth:${templateId}:capture`;
   const shotsKey = `photobooth:${templateId}:shots`;
   const finalKey = `photobooth:${templateId}:final`;
+  // Images persist as bytes+type, never raw Blobs: iPadOS can hand back
+  // unreadable Blobs after a browser restart (see storage/blobStore).
+  // Loads still accept legacy raw Blobs from older builds.
+  const saveBlob = async (key: string, image: Blob | null) =>
+    image ? set(key, await blobToStored(image)) : del(key);
+  const loadBlob = async (key: string) => normalizeStoredBlob(await get(key));
   return {
     loadState: async () => (await get<SessionState>(stateKey)) ?? null,
     saveState: (state) => set(stateKey, state),
-    loadImage: async () => (await get<Blob>(imageKey)) ?? null,
-    saveImage: (image) => (image ? set(imageKey, image) : del(imageKey)),
-    loadShots: async () => (await get<Blob[]>(shotsKey)) ?? null,
-    saveShots: (images) => (images.length ? set(shotsKey, images) : del(shotsKey)),
-    loadFinal: async () => (await get<Blob>(finalKey)) ?? null,
-    saveFinal: (image) => (image ? set(finalKey, image) : del(finalKey)),
+    loadImage: () => loadBlob(imageKey),
+    saveImage: (image) => saveBlob(imageKey, image),
+    loadShots: async () => {
+      const stored = await get<unknown[]>(shotsKey);
+      if (!stored) return null;
+      const shots = stored.map(normalizeStoredBlob).filter((b): b is Blob => b !== null);
+      return shots.length === stored.length ? shots : null;
+    },
+    saveShots: async (images) =>
+      images.length ? set(shotsKey, await Promise.all(images.map(blobToStored))) : del(shotsKey),
+    loadFinal: () => loadBlob(finalKey),
+    saveFinal: (image) => saveBlob(finalKey, image),
     clear: async () => {
       await Promise.all([del(stateKey), del(imageKey), del(shotsKey), del(finalKey)]);
     },

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildPrintStyleText, PRINT_PAGE_CLASS } from '../printSheet';
+import { buildPrintStyleText, PRINT_CALIBRATION, PRINT_PAGE_CLASS, PRINT_SCALE, printCalibration } from '../printSheet';
 
 const PAPER = { widthMm: 100, heightMm: 148 };
 
-describe('buildPrintStyleText (v3, width-driven)', () => {
+describe('buildPrintStyleText (v4, width-driven + Safari/CP1500 calibration)', () => {
   const css = buildPrintStyleText(PAPER);
 
   it('uses no viewport units anywhere in print CSS', () => {
@@ -13,13 +13,50 @@ describe('buildPrintStyleText (v3, width-driven)', () => {
     expect(css).not.toMatch(/\d(vh|vw|dvh|dvw|svh|svw|lvh|lvw)\b/);
   });
 
-  it('sizes the sheet image by width only, height auto', () => {
-    // The sheet's intrinsic aspect is exactly the paper's 100:148, so a
-    // width-driven image is printableWidth × 1.48 tall and fits the
-    // printable height; the 0.5% guard absorbs rounding/asymmetric margins.
-    expect(css).toMatch(/img \{[^}]*display: block; width: 99\.5%; height: auto;/);
+  it('sizes the sheet image by calibrated width only, height auto', () => {
+    // Field-measured 18 Dec 2026: iOS maps width:100% to the ~84mm CP1500
+    // printable width, so v3's 99.5% printed well under paper size. The
+    // calibration widens the image past 100% of the printable width so
+    // its height fills the 132mm clear zone between Safari's header and
+    // footer bands; height stays auto (aspect 100:148) and the 0.5% guard
+    // absorbs rounding.
+    const calibration = printCalibration(PAPER)!;
+    expect(calibration.scale).toBeCloseTo(PRINT_SCALE, 1);
+    expect(calibration.sheetHeightMm).toBeCloseTo(131.34, 1);
+    expect(calibration.sheetWidthMm).toBeCloseTo(88.74, 1);
+    expect(css).toMatch(/img \{[^}]*display: block; width: 105\.65%; height: auto; margin: 0 0 0 -2\.82%;/);
     expect(css).not.toMatch(/img \{[^}]*object-fit/);
     expect(css).not.toMatch(/img \{[^}]*\d+mm/);
+  });
+
+  it('centres the calibrated sheet in the clear zone without overflowing it', () => {
+    const calibration = printCalibration(PAPER)!;
+    // Horizontal: negative left margin exactly centres the >100% width.
+    expect(calibration.marginLeftPct).toBeCloseTo((100 - calibration.widthPct) / 2, 6);
+    // Vertical: padding-top centres; padding + image height stays inside
+    // the printable height (percentages resolve against printable width).
+    const printableW = PAPER.widthMm - 2 * PRINT_CALIBRATION.sideMarginMm;
+    const printableH = PAPER.heightMm - PRINT_CALIBRATION.headerBandMm - PRINT_CALIBRATION.footerBandMm;
+    const imgHeightPct = calibration.widthPct * (PAPER.heightMm / PAPER.widthMm);
+    const printableHPct = (printableH / printableW) * 100;
+    expect(calibration.paddingTopPct + imgHeightPct).toBeLessThanOrEqual(printableHPct);
+    expect(calibration.paddingTopPct).toBeGreaterThan(0);
+    expect(css).toMatch(new RegExp(`\\.${PRINT_PAGE_CLASS} \\{[^}]*padding-top: 0\\.39%;`));
+    // The sheet never reaches the paper edge: margin band minus overflow.
+    const overflowMm = (-calibration.marginLeftPct / 100) * printableW;
+    expect(overflowMm).toBeLessThan(PRINT_CALIBRATION.sideMarginMm);
+    // Clip-safety: side overflow (in sheet-design mm) stays inside the
+    // sheet's 4mm safe margins, so even a hard clip at the printable
+    // rect cannot crop strip content.
+    const overflowDesignMm = overflowMm * (PAPER.widthMm / calibration.sheetWidthMm);
+    expect(overflowDesignMm).toBeLessThan(4);
+  });
+
+  it('leaves non-Postcard papers on the plain 99.5% sizing', () => {
+    const other = buildPrintStyleText({ widthMm: 102, heightMm: 152 });
+    expect(printCalibration({ widthMm: 102, heightMm: 152 })).toBeNull();
+    expect(other).toMatch(/img \{[^}]*width: 99\.5%; height: auto; margin: 0 auto;/);
+    expect(other).not.toContain('padding-top');
   });
 
   it('gives the page wrapper no height of its own', () => {

@@ -1,6 +1,13 @@
 import { get, set } from 'idb-keyval';
-import { ApiError, type PhotoboothApi } from '../../services/api';
-import { makeDeliveryCopy } from './deliveryCopy';
+import { ApiError, DELIVERY_TIMEOUT_MS, type PhotoboothApi } from '../../services/api';
+import { blobToStored, normalizeStoredBlob, type StoredBlob } from '../storage/blobStore';
+import {
+  DELIVERY_MAX_BYTES,
+  DELIVERY_RETRY_MAX_EDGE,
+  DELIVERY_RETRY_QUALITY,
+  makeDeliveryCopy,
+  type DeliveryCopyOptions,
+} from './deliveryCopy';
 
 /**
  * The offline delivery queue.
@@ -53,9 +60,41 @@ const QUEUE_KEY = 'photobooth:delivery-queue';
 /** How long a delivered record (and its blob, for reprints) is kept. */
 export const DELIVERED_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** A queue record as persisted: blobs as bytes, never raw Blobs (see storage/blobStore). */
+interface PersistedDelivery extends Omit<QueuedDelivery, 'blob' | 'deliveryBlob'> {
+  blob: StoredBlob | Blob;
+  deliveryBlob?: StoredBlob | Blob;
+}
+
+export async function serializeRecord(record: QueuedDelivery): Promise<PersistedDelivery> {
+  return {
+    ...record,
+    blob: await blobToStored(record.blob),
+    deliveryBlob: record.deliveryBlob ? await blobToStored(record.deliveryBlob) : undefined,
+  };
+}
+
+/**
+ * Rebuilds a record from persistence, accepting both the current bytes
+ * shape and legacy raw Blobs. Returns null when the photograph's bytes are
+ * gone — such a record can never deliver and must not wedge the queue.
+ */
+export function deserializeRecord(persisted: PersistedDelivery): QueuedDelivery | null {
+  const blob = normalizeStoredBlob(persisted.blob);
+  if (!blob) return null;
+  return {
+    ...persisted,
+    blob,
+    deliveryBlob: normalizeStoredBlob(persisted.deliveryBlob) ?? undefined,
+  };
+}
+
 export const indexedDbQueueStorage: QueueStorage = {
-  load: async () => (await get<QueuedDelivery[]>(QUEUE_KEY)) ?? [],
-  save: (records) => set(QUEUE_KEY, records),
+  load: async () => {
+    const persisted = (await get<PersistedDelivery[]>(QUEUE_KEY)) ?? [];
+    return persisted.map(deserializeRecord).filter((r): r is QueuedDelivery => r !== null);
+  },
+  save: async (records) => set(QUEUE_KEY, await Promise.all(records.map(serializeRecord))),
 };
 
 export function memoryQueueStorage(): QueueStorage & { records: QueuedDelivery[] } {
@@ -80,6 +119,8 @@ const sessionGone = (error: unknown): boolean => error instanceof ApiError && er
 export type QueueApi = Pick<PhotoboothApi, 'createSession' | 'uploadResult'>;
 
 export interface EnqueueInput {
+  /** Shared with the soft-copy vault record; generated when omitted. */
+  id?: string;
   templateId: string;
   serverSessionId: string | null;
   blob: Blob;
@@ -100,6 +141,12 @@ export interface DrainOptions {
    * its retries run on the screen's fast cadence, not the queue's backoff.
    */
   ignoreBackoffFor?: string | null;
+  /**
+   * Attempt every queued record regardless of backoff. Recent photos sets
+   * this while open: staff are watching the links land, so the queue's
+   * polite backoff only delays the QR they are waiting for.
+   */
+  ignoreBackoff?: boolean;
 }
 
 export interface DeliveryQueue {
@@ -110,13 +157,20 @@ export interface DeliveryQueue {
   /** Deletes a record and its local blob (staff pruning a Recent-photos entry). */
   remove(id: string): Promise<void>;
   drain(api: QueueApi, options?: DrainOptions): Promise<DrainResult>;
+  /**
+   * Staff "Retry upload": requeues one record immediately — a failed record
+   * gets a freshly shrunk delivery copy first — and drains it now.
+   * `freshBlob` (the soft-copy vault's bytes) replaces a record blob that
+   * persistence lost. Returns the record after the attempt, or null.
+   */
+  retryNow(id: string, api: QueueApi, freshBlob?: Blob): Promise<QueuedDelivery | null>;
 }
 
 export interface DeliveryQueueOptions {
   now?: () => number;
   newId?: () => string;
   /** Builds the downscaled upload copy; defaults to makeDeliveryCopy. */
-  makeDeliveryCopy?: (blob: Blob) => Promise<Blob>;
+  makeDeliveryCopy?: (blob: Blob, options?: DeliveryCopyOptions) => Promise<Blob>;
 }
 
 const defaultId = (): string =>
@@ -139,26 +193,90 @@ export function createDeliveryQueue(storage: QueueStorage, options: DeliveryQueu
   const prune = (records: QueuedDelivery[]): QueuedDelivery[] =>
     records.filter((r) => !(r.status === 'delivered' && now() - r.createdAt > DELIVERED_KEEP_MS));
 
+  /**
+   * The upload copy for this attempt. A persisted copy is trusted only
+   * while it is actually small: when the downscale failed under memory
+   * pressure at enqueue time it silently persisted the full print blob,
+   * and every retry then uploaded megabytes against the request timeout
+   * on a weak uplink — the 18 Dec QR wedge. Oversized copies are
+   * regenerated here, with a harder second pass when still too heavy.
+   */
+  const ensureDeliveryCopy = async (record: QueuedDelivery, force = false): Promise<Blob> => {
+    const existing = record.deliveryBlob;
+    if (
+      !force &&
+      existing &&
+      existing.size > 0 &&
+      existing.size <= DELIVERY_MAX_BYTES &&
+      existing.size < record.blob.size
+    ) {
+      return existing;
+    }
+    let copy = await deliveryCopy(record.blob);
+    if (copy.size > DELIVERY_MAX_BYTES) {
+      const smaller = await deliveryCopy(record.blob, {
+        maxEdge: DELIVERY_RETRY_MAX_EDGE,
+        quality: DELIVERY_RETRY_QUALITY,
+      });
+      if (smaller.size < copy.size) copy = smaller;
+    }
+    record.deliveryBlob = copy;
+    return copy;
+  };
+
   const deliverOne = async (api: QueueApi, record: QueuedDelivery): Promise<void> => {
     if (!record.serverSessionId) {
-      record.serverSessionId = (await api.createSession(record.templateId)).sessionId;
+      record.serverSessionId = (await api.createSession(record.templateId, DELIVERY_TIMEOUT_MS)).sessionId;
     }
     // Upload the downscaled delivery copy, not the print-resolution blob:
     // on weak venue WiFi the full-size upload is what delayed the QR code.
-    // Records queued before delivery copies existed get one now.
-    record.deliveryBlob ??= await deliveryCopy(record.blob);
+    const upload = await ensureDeliveryCopy(record);
     try {
-      const delivery = await api.uploadResult(record.serverSessionId, record.deliveryBlob);
+      const delivery = await api.uploadResult(record.serverSessionId, upload);
       record.delivery = { token: delivery.token, expiresAt: delivery.expiresAt };
     } catch (error) {
       // A session created before a long offline stretch may have expired: start a new one, once.
       if (!sessionGone(error)) throw error;
-      record.serverSessionId = (await api.createSession(record.templateId)).sessionId;
-      const delivery = await api.uploadResult(record.serverSessionId, record.deliveryBlob);
+      record.serverSessionId = (await api.createSession(record.templateId, DELIVERY_TIMEOUT_MS)).sessionId;
+      const delivery = await api.uploadResult(record.serverSessionId, upload);
       record.delivery = { token: delivery.token, expiresAt: delivery.expiresAt };
     }
     record.status = 'delivered';
     record.lastError = null;
+  };
+
+  const drainLocked = async (api: QueueApi, options?: DrainOptions): Promise<DrainResult> => {
+    const delivered: QueuedDelivery[] = [];
+    let records = prune(await storage.load());
+    // A record left 'uploading' by a crash or reload is simply due again.
+    records = records.map((r) => (r.status === 'uploading' ? { ...r, status: 'queued' as const } : r));
+    const due = records
+      .filter(
+        (r) =>
+          r.status === 'queued' &&
+          (options?.ignoreBackoff === true || r.nextAttemptAt <= now() || r.id === options?.ignoreBackoffFor),
+      )
+      .sort((a, b) => a.createdAt - b.createdAt);
+    for (const record of due) {
+      record.status = 'uploading';
+      await storage.save(records);
+      try {
+        await deliverOne(api, record);
+        delivered.push(record);
+      } catch (error) {
+        record.attempts += 1;
+        record.lastError = error instanceof Error ? error.message : 'Delivery failed';
+        if (permanent(error)) {
+          record.status = 'failed';
+        } else {
+          record.status = 'queued';
+          record.nextAttemptAt = now() + backoffMs(record.attempts);
+        }
+      }
+      await storage.save(records);
+    }
+    const pending = records.filter((r) => r.status === 'queued' || r.status === 'uploading').length;
+    return { delivered, pending };
   };
 
   return {
@@ -166,7 +284,7 @@ export function createDeliveryQueue(storage: QueueStorage, options: DeliveryQueu
       return locked(async () => {
         const records = prune(await storage.load());
         const record: QueuedDelivery = {
-          id: newId(),
+          id: input.id ?? newId(),
           templateId: input.templateId,
           serverSessionId: input.serverSessionId,
           blob: input.blob,
@@ -204,37 +322,27 @@ export function createDeliveryQueue(storage: QueueStorage, options: DeliveryQueu
     },
 
     drain(api, options) {
+      return locked(() => drainLocked(api, options));
+    },
+
+    retryNow(id, api, freshBlob) {
       return locked(async () => {
-        const delivered: QueuedDelivery[] = [];
-        let records = prune(await storage.load());
-        // A record left 'uploading' by a crash or reload is simply due again.
-        records = records.map((r) => (r.status === 'uploading' ? { ...r, status: 'queued' as const } : r));
-        const due = records
-          .filter(
-            (r) =>
-              r.status === 'queued' && (r.nextAttemptAt <= now() || r.id === options?.ignoreBackoffFor),
-          )
-          .sort((a, b) => a.createdAt - b.createdAt);
-        for (const record of due) {
-          record.status = 'uploading';
-          await storage.save(records);
-          try {
-            await deliverOne(api, record);
-            delivered.push(record);
-          } catch (error) {
-            record.attempts += 1;
-            record.lastError = error instanceof Error ? error.message : 'Delivery failed';
-            if (permanent(error)) {
-              record.status = 'failed';
-            } else {
-              record.status = 'queued';
-              record.nextAttemptAt = now() + backoffMs(record.attempts);
-            }
-          }
-          await storage.save(records);
+        const records = await storage.load();
+        const record = records.find((r) => r.id === id);
+        if (!record) return null;
+        if (record.status === 'delivered') return record;
+        if (freshBlob && freshBlob.size > 0) record.blob = freshBlob;
+        if (record.status === 'failed') {
+          // A permanent refusal (413/415) may have been about size: shrink
+          // harder and give the record one more life.
+          await ensureDeliveryCopy(record, true);
+          record.status = 'queued';
+          record.attempts = 0;
         }
-        const pending = records.filter((r) => r.status === 'queued' || r.status === 'uploading').length;
-        return { delivered, pending };
+        record.nextAttemptAt = now();
+        await storage.save(records);
+        await drainLocked(api, { ignoreBackoffFor: id });
+        return (await storage.load()).find((r) => r.id === id) ?? null;
       });
     },
   };

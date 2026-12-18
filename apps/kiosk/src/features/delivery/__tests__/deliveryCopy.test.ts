@@ -9,14 +9,14 @@ import {
 const jpegOf = (bytes: number) => new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' });
 
 describe('deliverySize', () => {
-  it('caps the long edge at 1600 and keeps the aspect ratio', () => {
-    expect(deliverySize(1630, 2172)).toEqual({ width: 1201, height: 1600 });
-    expect(deliverySize(2172, 1630)).toEqual({ width: 1600, height: 1201 });
-    expect(DELIVERY_MAX_EDGE).toBe(1600);
+  it('caps the long edge at 1200 and keeps the aspect ratio', () => {
+    expect(deliverySize(1630, 2172)).toEqual({ width: 901, height: 1200 });
+    expect(deliverySize(2172, 1630)).toEqual({ width: 1200, height: 901 });
+    expect(DELIVERY_MAX_EDGE).toBe(1200);
   });
 
   it('never upscales a smaller image', () => {
-    expect(deliverySize(1080, 1350)).toEqual({ width: 1080, height: 1350 });
+    expect(deliverySize(1080, 1350)).toEqual({ width: 960, height: 1200 });
     expect(deliverySize(800, 600)).toEqual({ width: 800, height: 600 });
   });
 
@@ -36,8 +36,15 @@ describe('makeDeliveryCopy', () => {
     const copy = jpegOf(300_000);
     const encode = vi.fn(async () => copy);
     const result = await makeDeliveryCopy(original, { decode: decode(1630, 2172), encode });
-    expect(encode).toHaveBeenCalledWith(expect.anything(), 1201, 1600);
+    expect(encode).toHaveBeenCalledWith(expect.anything(), 901, 1200);
     expect(result).toBe(copy);
+  });
+
+  it('honours a harder retry cap when asked', async () => {
+    const original = jpegOf(900_000);
+    const encode = vi.fn(async () => jpegOf(200_000));
+    await makeDeliveryCopy(original, { decode: decode(1630, 2172), encode }, { maxEdge: 900, quality: 0.75 });
+    expect(encode).toHaveBeenCalledWith(expect.anything(), 675, 900);
   });
 
   it('keeps the original when the re-encode would be larger', async () => {

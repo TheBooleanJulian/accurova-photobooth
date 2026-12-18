@@ -99,5 +99,16 @@
   "history.noLink": "The download link is still on its way. You can print or share now.",
   "result.uploadQueued": "Preparing your download link… You can print now — the QR code will appear here in a moment.",
   "result.offlineNote": "No connection right now — print or share your photo here. Your download link will appear in Recent photos when the booth reconnects.",
-  "welcome.tour": "Peranakan Heritage Tour"
+  "welcome.tour": "Peranakan Heritage Tour",
+  "result.saveSoftCopy": "Save soft copy",
+  "result.savedSoftCopy": "Soft copy saved ✓",
+  "result.storageWarning": "This photo could not be stored on the tablet — tap Save soft copy now so it is not lost.",
+  "history.save": "Save soft copy",
+  "history.saved": "Saved to this device ✓",
+  "history.notSaved": "Not saved yet",
+  "history.saveAll": "Save all",
+  "history.retryUpload": "Retry upload",
+  "history.saving": "Saving…",
+  "print.fullSizePdf": "Print full size (PDF)",
+  "print.fullSizeHint": "Exact 100×148mm with no browser headers: saves the PDF, then print it from Files → Share → Print."
 }
