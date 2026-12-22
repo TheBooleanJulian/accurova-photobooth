@@ -10,6 +10,14 @@ Little Red Dot Tours is the first template, not the application's identity.
 **Status: M0 (foundation) and M1 (camera proof of concept) are built, and M1 was
 validated on the booth iPad mini (2026-12-01).** See [ROADMAP.md](ROADMAP.md).
 
+## Screenshots
+
+Shown with a demo template.
+
+![Kiosk welcome screen with language choice and the Start button](docs/screenshots/welcome.png)
+
+![Get ready screen showing visitors where to stand](docs/screenshots/get-ready.png)
+
 ## Quick start
 
 ```bash
