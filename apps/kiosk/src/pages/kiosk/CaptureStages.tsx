@@ -7,7 +7,6 @@ import {
   StreamCaptureProvider,
   evaluateQuality,
   frontFramesMirrored,
-  previewCanvasFlip,
   selectProvider,
   stillSmallerThanStream,
   toCameraError,
@@ -231,8 +230,7 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
   // WYSIWYG guide for the plain-camera fallback (live cut-out preview not
   // running): the rectangle of the camera frame that will fill this
   // shot's window, from the same coverCrop the final compose applies.
-  // The crop is centred, so the rectangle is correct under the mirrored
-  // preview too.
+  // The crop is centred, so it is the same rectangle for the preview.
   const slot = frame.windows[Math.min(session.shots.length, frame.windows.length - 1)]!;
   const cropGuide =
     frameSize && box
@@ -262,12 +260,11 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
     // capture into it with the final compose's own crop maths.
     const slot = frame.windows[Math.min(session.shots.length, frame.windows.length - 1)]!;
     const layout = { aspect: slot.width / slot.height };
-    // Mirror the preview exactly once: iOS canvas pixels arrive mirrored
-    // already, so the flip is platform-corrected (previewCanvasFlip). The
-    // backdrop still mirrors for a user-facing camera, so the whole scene
-    // reads as a selfie mirror.
-    const flip = previewCanvasFlip(facing);
-    const mirrorBackdrop = facing === 'user';
+    // WYSIWYG, true orientation like the final photo: iOS front-camera
+    // canvas frames arrive mirrored, so undo that just as StreamCaptureProvider
+    // does for captures. The backdrop is never mirrored. Guests can then
+    // position themselves in the scene and see exactly what will print.
+    const flip = facing === 'user' && frontFramesMirrored();
     const work = liveWork();
     const loop = async () => {
       while (!stopped) {
@@ -275,16 +272,7 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
         const target = liveRef.current;
         if (!video || !target) break;
         try {
-          const drawn = await drawLivePreview(
-            video,
-            target,
-            backdrop,
-            work,
-            performance.now(),
-            flip,
-            layout,
-            mirrorBackdrop,
-          );
+          const drawn = await drawLivePreview(video, target, backdrop, work, performance.now(), flip, layout);
           if (drawn && !stopped) setLive(true);
         } catch {
           setLive(false);
@@ -413,7 +401,7 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
           <CameraPreview
             ref={videoRef}
             stream={stream}
-            mirrored={facing === 'user'}
+            mirrored={facing === 'user' && frontFramesMirrored()}
             className="absolute inset-0 h-full w-full object-contain"
           />
           {phase !== 'error' && hasFrame && !live && cropGuide && (

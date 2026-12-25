@@ -189,14 +189,12 @@ export function liveWork(): LiveWork {
  * normalised capture crop the final compose applies (placeCapture) — no
  * auto-centring, no auto-scaling. The crop is computed from the VIDEO
  * frame's geometry and applied as fractions to the mask-sized person
- * canvas, so preview and final agree at any resolution. `mirror` flips
- * the video frame before segmentation for a selfie-style view; callers
- * pass the platform-corrected flip (see previewCanvasFlip) so the
- * preview is mirrored exactly once. `mirrorBackdrop` flips the backdrop
- * horizontally so the whole scene reads as a selfie mirror; it is
- * independent of `mirror` because iOS video pixels already arrive mirrored.
- * Captured frames never pass through here and stay un-mirrored. Returns
- * false when it could not draw (model still loading).
+ * canvas, so preview and final agree at any resolution. `flipHorizontal`
+ * un-mirrors the video frame before segmentation (iOS front cameras hand
+ * canvas mirrored frames), so the preview shows the same true orientation
+ * as the final photo. The backdrop is never mirrored. Captured frames never
+ * pass through here and stay true orientation. Returns false when it could
+ * not draw (model still loading).
  */
 export async function drawLivePreview(
   video: HTMLVideoElement,
@@ -204,9 +202,8 @@ export async function drawLivePreview(
   backdrop: HTMLImageElement | null,
   work: LiveWork,
   timestamp: number,
-  mirror: boolean,
+  flipHorizontal: boolean,
   layout: LiveLayout,
-  mirrorBackdrop = false,
 ): Promise<boolean> {
   if (video.readyState < 2 || !video.videoWidth) return false;
   const segmenter = await loadSegmenter('VIDEO');
@@ -218,7 +215,7 @@ export async function drawLivePreview(
   resize(work.small, w, h);
   const sctx = work.small.getContext('2d')!;
   sctx.save();
-  if (mirror) {
+  if (flipHorizontal) {
     sctx.translate(w, 0);
     sctx.scale(-1, 1);
   }
@@ -256,13 +253,7 @@ export async function drawLivePreview(
   ctx.clearRect(0, 0, W, H);
   if (backdrop && backdrop.naturalWidth) {
     const crop = coverCrop({ width: backdrop.naturalWidth, height: backdrop.naturalHeight }, { width: W, height: H });
-    ctx.save();
-    if (mirrorBackdrop) {
-      ctx.translate(W, 0);
-      ctx.scale(-1, 1);
-    }
     ctx.drawImage(backdrop, crop.x, crop.y, crop.width, crop.height, 0, 0, W, H);
-    ctx.restore();
   } else {
     ctx.fillStyle = '#F7F0E3';
     ctx.fillRect(0, 0, W, H);

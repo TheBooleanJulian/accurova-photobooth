@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 
 interface Props {
   stream: MediaStream | null;
-  /** Mirror the picture for a selfie-style preview. Never affects captured pixels. */
+  /** Undo platform-mirrored raw frames (iOS front cameras) for a true-orientation preview. */
   mirrored?: boolean;
   className?: string;
 }
