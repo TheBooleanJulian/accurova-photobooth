@@ -1,6 +1,6 @@
 {
   "name": "@accurova/kiosk",
-  "version": "0.1.20",
+  "version": "0.20.1",
   "private": true,
   "type": "module",
   "scripts": {
