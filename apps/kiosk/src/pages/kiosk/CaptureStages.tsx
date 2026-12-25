@@ -221,7 +221,8 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
   const [count, setCount] = useState(0);
   const facing = template.capture.facingMode;
 
-  // Live preview: the visitor already cut out and standing on the chosen backdrop.
+  // Live preview: the visitor cut out and standing on the chosen backdrop,
+  // mirrored like a selfie view and keeping their real position in the scene.
   // Falls back to the plain camera picture if the model cannot run here.
   useEffect(() => {
     if (!stream || !ON_DEVICE) return;
@@ -231,13 +232,9 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
     const image = new Image();
     image.onload = () => (backdrop = image);
     image.src = assetUrl(chosen.image);
-    // The window this shot goes into, and the same placement rules as the final photo.
+    // The window this shot goes into.
     const slot = frame.windows[Math.min(session.shots.length, frame.windows.length - 1)]!;
-    const layout = {
-      aspect: slot.width / slot.height,
-      composition: frame.config.windowComposition ?? chosen.composition,
-      relativeToWindow: Boolean(frame.config.windowComposition),
-    };
+    const layout = { aspect: slot.width / slot.height };
     const work = liveWork();
     const loop = async () => {
       while (!stopped) {
@@ -380,7 +377,7 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
           {phase !== 'error' && hasFrame && !live && <PositioningGuide />}
         </div>
       </div>
-      {/* Live preview: exactly this shot's frame window, edge to edge, over the camera picture. */}
+      {/* Live preview: the shot's window, edge to edge, over the camera picture. */}
       <canvas
         ref={liveRef}
         aria-hidden

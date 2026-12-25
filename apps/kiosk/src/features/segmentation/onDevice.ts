@@ -1,4 +1,4 @@
-import { coverCrop, placeSubject, type Composition, type Drawable } from '@accurova/image-engine';
+import { coverCrop, type Drawable } from '@accurova/image-engine';
 import { ApiError } from '../../services/api';
 
 /**
@@ -170,9 +170,6 @@ export function cutout(capture: Blob): Promise<Cutout> {
 export interface LiveLayout {
   /** Width / height of the frame window this shot goes into. */
   aspect: number;
-  composition: Composition;
-  /** True: composition is relative to the window (frame windowComposition); false: to the backdrop photo. */
-  relativeToWindow: boolean;
 }
 
 export interface LiveWork {
@@ -186,11 +183,12 @@ export function liveWork(): LiveWork {
 }
 
 /**
- * Live preview: segments one video frame and draws exactly what this shot's
- * frame window will show: the backdrop cover-cropped to the window, and the
- * visitor scaled and placed by the same rules as the final photo (feet on the
- * window's bottom edge for strip and classic frames). Mirrored like a selfie
- * view when asked. Returns false when it could not draw (model still loading).
+ * Live preview: segments one video frame and draws it over the backdrop
+ * cover-cropped to the shot's window. The cut-out keeps the camera's own
+ * framing (cropped, not auto-scaled or re-centred on a composition anchor),
+ * so visitors can position themselves around the scene. When `mirror` is set
+ * the backdrop is mirrored too, making the whole preview a selfie mirror.
+ * Returns false when it could not draw (model still loading).
  */
 export async function drawLivePreview(
   video: HTMLVideoElement,
@@ -249,25 +247,24 @@ export async function drawLivePreview(
   ctx.clearRect(0, 0, W, H);
   if (backdrop && backdrop.naturalWidth) {
     const crop = coverCrop({ width: backdrop.naturalWidth, height: backdrop.naturalHeight }, { width: W, height: H });
+    ctx.save();
+    if (mirror) {
+      ctx.translate(W, 0);
+      ctx.scale(-1, 1);
+    }
     ctx.drawImage(backdrop, crop.x, crop.y, crop.width, crop.height, 0, 0, W, H);
+    ctx.restore();
   } else {
     ctx.fillStyle = '#F7F0E3';
     ctx.fillRect(0, 0, W, H);
   }
   if (box) {
-    const placement = placeSubject({
-      foreground: { width: mw, height: mh },
-      subjectBox: box,
-      background:
-        layout.relativeToWindow || !backdrop?.naturalWidth
-          ? { width: W, height: H }
-          : { width: backdrop.naturalWidth, height: backdrop.naturalHeight },
-      window: { x: 0, y: 0, width: W, height: H },
-      composition: layout.composition,
-    });
-    const { rect } = placement;
+    // Camera framing mapped onto the window: no auto scaling or centring on
+    // the composition anchor, so moving around the scene moves the visitor.
+    const crop = coverCrop({ width: vw, height: vh }, { width: W, height: H });
+    const k = W / crop.width;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(work.person, rect.x, rect.y, rect.width, rect.height);
+    ctx.drawImage(work.person, -crop.x * k, -crop.y * k, vw * k, vh * k);
   }
   return true;
 }
