@@ -192,9 +192,11 @@ export function liveWork(): LiveWork {
  * canvas, so preview and final agree at any resolution. `mirror` flips
  * the video frame before segmentation for a selfie-style view; callers
  * pass the platform-corrected flip (see previewCanvasFlip) so the
- * preview is mirrored exactly once. Captured frames never pass through
- * here and stay un-mirrored. Returns false when it could not draw
- * (model still loading).
+ * preview is mirrored exactly once. `mirrorBackdrop` flips the backdrop
+ * horizontally so the whole scene reads as a selfie mirror; it is
+ * independent of `mirror` because iOS video pixels already arrive mirrored.
+ * Captured frames never pass through here and stay un-mirrored. Returns
+ * false when it could not draw (model still loading).
  */
 export async function drawLivePreview(
   video: HTMLVideoElement,
@@ -204,6 +206,7 @@ export async function drawLivePreview(
   timestamp: number,
   mirror: boolean,
   layout: LiveLayout,
+  mirrorBackdrop = false,
 ): Promise<boolean> {
   if (video.readyState < 2 || !video.videoWidth) return false;
   const segmenter = await loadSegmenter('VIDEO');
@@ -253,7 +256,13 @@ export async function drawLivePreview(
   ctx.clearRect(0, 0, W, H);
   if (backdrop && backdrop.naturalWidth) {
     const crop = coverCrop({ width: backdrop.naturalWidth, height: backdrop.naturalHeight }, { width: W, height: H });
+    ctx.save();
+    if (mirrorBackdrop) {
+      ctx.translate(W, 0);
+      ctx.scale(-1, 1);
+    }
     ctx.drawImage(backdrop, crop.x, crop.y, crop.width, crop.height, 0, 0, W, H);
+    ctx.restore();
   } else {
     ctx.fillStyle = '#F7F0E3';
     ctx.fillRect(0, 0, W, H);

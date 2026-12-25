@@ -263,8 +263,11 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
     const slot = frame.windows[Math.min(session.shots.length, frame.windows.length - 1)]!;
     const layout = { aspect: slot.width / slot.height };
     // Mirror the preview exactly once: iOS canvas pixels arrive mirrored
-    // already, so the flip is platform-corrected (previewCanvasFlip).
+    // already, so the flip is platform-corrected (previewCanvasFlip). The
+    // backdrop still mirrors for a user-facing camera, so the whole scene
+    // reads as a selfie mirror.
     const flip = previewCanvasFlip(facing);
+    const mirrorBackdrop = facing === 'user';
     const work = liveWork();
     const loop = async () => {
       while (!stopped) {
@@ -272,7 +275,16 @@ export function CameraStage({ ctx }: { ctx: KioskContext }) {
         const target = liveRef.current;
         if (!video || !target) break;
         try {
-          const drawn = await drawLivePreview(video, target, backdrop, work, performance.now(), flip, layout);
+          const drawn = await drawLivePreview(
+            video,
+            target,
+            backdrop,
+            work,
+            performance.now(),
+            flip,
+            layout,
+            mirrorBackdrop,
+          );
           if (drawn && !stopped) setLive(true);
         } catch {
           setLive(false);
